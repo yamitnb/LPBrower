@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { teamCall } from "./api";
-import type { CreatedMember, Grant, TeamFolder, TeamMember, TeamOverview } from "./types";
+import type { AdminAccountInfo, CreatedMember, Grant, TeamFolder, TeamMember, TeamOverview } from "./types";
 
 type Status = "idle" | "loading" | "ready" | "error";
 
@@ -14,7 +14,10 @@ export const useTeamAdmin = create<{
   /** A member's own rules (`team_my_access`). */
   access: Grant[] | null;
   load: (teamId: string, admin: boolean) => Promise<void>;
-  createMember: (name: string) => Promise<CreatedMember>;
+  createMember: (name: string, username?: string, password?: string) => Promise<CreatedMember>;
+  updateMemberCredentials: (memberId: string, patch: { name?: string; username?: string; password?: string }) => Promise<TeamMember>;
+  getAdminAccount: () => Promise<AdminAccountInfo>;
+  updateAdminAccount: (patch: { username?: string; newPassword?: string }) => Promise<AdminAccountInfo>;
   setActive: (memberId: string, active: boolean) => Promise<void>;
   removeMember: (memberId: string) => Promise<void>;
   reissue: (memberId: string) => Promise<string>;
@@ -75,11 +78,25 @@ export const useTeamAdmin = create<{
         if (mine === seq) set({ status: "error", error: String(e) });
       }
     },
-    createMember: async (name) => {
+    createMember: async (name, username, password) => {
       const teamId = id();
-      const r = await teamCall("team_admin_member_create", { teamId, name });
+      const r = await teamCall("team_admin_member_create", { teamId, name, username, password });
       patch(teamId, (o) => ({ ...o, members: [...o.members, r.member], grants: o.grants ? { ...o.grants, [r.member.id]: [] } : o.grants }));
       return r;
+    },
+    updateMemberCredentials: async (memberId, patchArgs) => {
+      const teamId = id();
+      const m = await teamCall("team_admin_member_credentials", { teamId, memberId, ...patchArgs });
+      patch(teamId, putMember(m));
+      return m;
+    },
+    getAdminAccount: async () => {
+      const teamId = id();
+      return teamCall("team_admin_account_get", { teamId });
+    },
+    updateAdminAccount: async (patchArgs) => {
+      const teamId = id();
+      return teamCall("team_admin_account_update", { teamId, ...patchArgs });
     },
     setActive: async (memberId, active) => {
       const teamId = id();

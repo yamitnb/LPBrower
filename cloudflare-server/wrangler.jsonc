@@ -1,0 +1,47 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lpbrowser-sync",
+  "main": "worker.mjs",
+  "compatibility_date": "2025-02-24",
+  "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "brower.phamlam.io.vn",
+      "custom_domain": true
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "lpbrowser-sync-db",
+      "database_id": "39c1a457-6cf0-4cad-aac5-91ce17f620c4"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "USER_HUB",
+        "class_name": "UserHubDO"
+      },
+      {
+        "name": "BLOB_STORE",
+        "class_name": "BlobStoreDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "UserHubDO",
+        "BlobStoreDO"
+      ]
+    }
+  ]
+}

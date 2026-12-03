@@ -53,7 +53,7 @@ const LEASE_REAP_EVERY: Duration = Duration::from_secs(10);
 
 /// The admin token is printed once and kept nowhere, so a short life would
 /// lock the owner out of their own server.
-const ADMIN_BOOTSTRAP_TTL_SECS: u64 = 365 * 24 * 60 * 60;
+pub(crate) const ADMIN_BOOTSTRAP_TTL_SECS: u64 = 365 * 24 * 60 * 60;
 
 const META_ADMIN_SECRET: &str = "admin_secret";
 const META_SIGNING_KEY: &str = "permission_key_pem";
@@ -78,11 +78,22 @@ pub struct Config {
     /// Where launchers reach the server, for the invite the first run prints;
     /// None prints the admin token alone.
     pub url: Option<PublicUrl>,
+    /// Optional initial admin login username (`LPBROWSER_ADMIN_USER`, default `"admin"`).
+    pub admin_username: Option<String>,
+    /// Optional initial admin login password (`LPBROWSER_ADMIN_PASSWORD`, generated on first run if unset).
+    pub admin_password: Option<String>,
 }
 
 impl Config {
     pub fn new(data_dir: impl Into<PathBuf>) -> Self {
-        Config { data_dir: data_dir.into(), team_name: None, trash_days: DEFAULT_TRASH_DAYS, url: None }
+        Config {
+            data_dir: data_dir.into(),
+            team_name: None,
+            trash_days: DEFAULT_TRASH_DAYS,
+            url: None,
+            admin_username: None,
+            admin_password: None,
+        }
     }
 }
 
@@ -140,7 +151,15 @@ impl Server {
         let db_path = cfg.data_dir.join("team.sqlite");
         let vault = vault::Vault::open_or_create(&cfg.data_dir.join("server.key"))?;
         let store = Arc::new(store::Store::open(&db_path, vault)?);
-        let keys = bootstrap(&store, &db_path, cfg.team_name.as_deref(), cfg.url.as_ref(), out)?;
+        let keys = bootstrap_with_admin(
+            &store,
+            &db_path,
+            cfg.team_name.as_deref(),
+            cfg.url.as_ref(),
+            cfg.admin_username.as_deref(),
+            cfg.admin_password.as_deref(),
+            out,
+        )?;
         let state = api::AppState {
             store,
             key: Arc::new(keys.key),
@@ -192,9 +211,73 @@ impl Server {
     pub fn add_member(&self, name: &str, grants: &[Grant]) -> Result<NewMember> {
         let token = auth::new_member_token();
         let id = uuid::Uuid::new_v4().to_string();
-        self.state.store.add_member(&id, name, &auth::token_hash(&token))?;
+        self.state.store.add_member_account(&id, name, &token, None, None)?;
         self.state.store.set_grants(&id, grants)?;
         Ok(NewMember { id, token })
+    }
+
+    /// Set or reset the Admin account login (`username` + `password`).
+    pub fn set_admin_login(&self, username: &str, password: &str) -> Result<String> {
+        let clean = auth::clean_username(username)
+            .ok_or_else(|| anyhow::anyhow!("username must be 2..=64 ASCII letters, digits, '.', '_', '-' or '@'"))?;
+        auth::check_password_len(password).map_err(|e| anyhow::anyhow!(e))?;
+        let ph = auth::hash_password(password);
+        if !self.state.store.set_admin_credentials(&clean, Some(&ph))? {
+            bail!("username {clean:?} is already assigned to a user account");
+        }
+        Ok(clean)
+    }
+
+    /// Create a user login account (`username` + `password` + optional `display_name`).
+    pub fn create_user_account(
+        &self,
+        username: &str,
+        password: &str,
+        display_name: Option<&str>,
+    ) -> Result<model::Member> {
+        let clean = auth::clean_username(username)
+            .ok_or_else(|| anyhow::anyhow!("username must be 2..=64 ASCII letters, digits, '.', '_', '-' or '@'"))?;
+        auth::check_password_len(password).map_err(|e| anyhow::anyhow!(e))?;
+        if self.state.store.username_taken(&clean, None)? {
+            bail!("username {clean:?} is already taken");
+        }
+        let name = display_name.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&clean);
+        let token = auth::new_member_token();
+        let id = uuid::Uuid::new_v4().to_string();
+        let ph = auth::hash_password(password);
+        self.state
+            .store
+            .add_member_account(&id, name, &token, Some(&clean), Some(&ph))
+    }
+
+    /// Reset an existing user account's password by `username`.
+    pub fn set_user_password(&self, username: &str, password: &str) -> Result<model::Member> {
+        let clean = auth::clean_username(username)
+            .ok_or_else(|| anyhow::anyhow!("invalid username {username:?}"))?;
+        auth::check_password_len(password).map_err(|e| anyhow::anyhow!(e))?;
+        let (admin_user, _) = self.state.store.admin_credentials()?;
+        if clean.eq_ignore_ascii_case(&admin_user) {
+            self.set_admin_login(&clean, password)?;
+            bail!("updated admin password — use --set-admin for admin credentials");
+        }
+        let member = self
+            .state
+            .store
+            .member_by_username(&clean)?
+            .ok_or_else(|| anyhow::anyhow!("no user account with username {clean:?}"))?;
+        let ph = auth::hash_password(password);
+        let next_tok = auth::new_member_token();
+        self.state
+            .store
+            .update_member_credentials(&member.id, None, None, Some(&ph), Some(&next_tok))?
+            .ok_or_else(|| anyhow::anyhow!("no user account with username {clean:?}"))
+    }
+
+    /// List admin username and all member accounts on this server.
+    pub fn list_accounts(&self) -> Result<(String, Vec<model::Member>)> {
+        let (admin_user, _) = self.state.store.admin_credentials()?;
+        let members = self.state.store.members()?;
+        Ok((admin_user, members))
     }
 
     /// Serve on `listener` until `shutdown`, sweeping the trash and freeing
@@ -355,11 +438,24 @@ struct Keys {
 /// Load this server's secrets, or make them; no admin secret yet means first run.
 /// The token is printed before anything is saved, and all new rows are saved in
 /// one go, so a start that fails in between leaves nothing and the next prints afresh.
+#[cfg_attr(not(test), allow(dead_code))]
 fn bootstrap(
     store: &store::Store,
     db_path: &Path,
     team_name: Option<&str>,
     url: Option<&PublicUrl>,
+    out: &mut impl Write,
+) -> Result<Keys> {
+    bootstrap_with_admin(store, db_path, team_name, url, None, None, out)
+}
+
+fn bootstrap_with_admin(
+    store: &store::Store,
+    db_path: &Path,
+    team_name: Option<&str>,
+    url: Option<&PublicUrl>,
+    admin_user_env: Option<&str>,
+    admin_pass_env: Option<&str>,
     out: &mut impl Write,
 ) -> Result<Keys> {
     let mut new: Vec<(&str, String)> = Vec::new();
@@ -388,13 +484,50 @@ fn bootstrap(
             t
         }
     };
+    let mut first_admin_creds: Option<(String, String)> = None;
+    let existing_admin_ph = store.meta_get(store::META_ADMIN_PASSWORD_HASH)?;
+    if existing_admin_ph.as_deref().is_none_or(str::is_empty) {
+        let user = match admin_user_env.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(raw) => auth::clean_username(raw)
+                .ok_or_else(|| anyhow::anyhow!("admin username must be 2..=64 ASCII chars"))?,
+            None => store
+                .meta_get(store::META_ADMIN_USERNAME)?
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| store::DEFAULT_ADMIN_USERNAME.to_string()),
+        };
+        let plain_pw = match admin_pass_env.filter(|s| !s.is_empty()) {
+            Some(pw) => {
+                auth::check_password_len(pw).map_err(|e| anyhow::anyhow!(e))?;
+                pw.to_owned()
+            }
+            None => auth::generate_password(),
+        };
+        let ph = auth::hash_password(&plain_pw);
+        new.push((store::META_ADMIN_USERNAME, user.clone()));
+        new.push((store::META_ADMIN_PASSWORD_HASH, ph));
+        first_admin_creds = Some((user, plain_pw));
+    }
     let admin_secret = match store.meta_get(META_ADMIN_SECRET)? {
-        Some(s) => s,
+        Some(s) => {
+            if let Some((ref u, ref pw)) = first_admin_creds {
+                show_admin_login(out, u, pw, url).context("print the admin login")?;
+            }
+            s
+        }
         None => {
             let s = auth::new_admin_secret();
             let token = auth::mint_admin(&s, ADMIN_BOOTSTRAP_TTL_SECS)?;
-            show_first_run(out, &team, &name, &token, &key, db_path, url)
-                .context("print the admin token")?;
+            show_first_run(
+                out,
+                &team,
+                &name,
+                &token,
+                &key,
+                db_path,
+                url,
+                first_admin_creds.as_ref().map(|(u, p)| (u.as_str(), p.as_str())),
+            )
+            .context("print the admin token")?;
             new.push((META_ADMIN_SECRET, s.clone()));
             s
         }
@@ -404,8 +537,26 @@ fn bootstrap(
     Ok(Keys { admin_secret, key, team })
 }
 
+fn show_admin_login(
+    out: &mut impl Write,
+    username: &str,
+    password: &str,
+    url: Option<&PublicUrl>,
+) -> std::io::Result<()> {
+    writeln!(out)?;
+    writeln!(out, "  LPBrowser Server — Admin account credentials initialized:")?;
+    if let Some(u) = url {
+        writeln!(out, "  server:      {}", u.url)?;
+    }
+    writeln!(out, "  username:    {username}")?;
+    writeln!(out, "  password:    {password}")?;
+    writeln!(out)?;
+    out.flush()
+}
+
 /// Printed rather than logged: this has to be readable whatever RUST_LOG says,
 /// and it is the only time the token exists.
+#[allow(clippy::too_many_arguments)]
 fn show_first_run(
     out: &mut impl Write,
     team: &str,
@@ -414,20 +565,27 @@ fn show_first_run(
     key: &auth::PermissionKey,
     db_path: &Path,
     url: Option<&PublicUrl>,
+    admin_creds: Option<(&str, &str)>,
 ) -> std::io::Result<()> {
     writeln!(out)?;
-    writeln!(out, "  A new team server. This is shown once and never again.")?;
+    writeln!(out, "  A new LPBrowser server. This is shown once and never again.")?;
     writeln!(out)?;
     writeln!(out, "  team:        {name}")?;
     writeln!(out, "  team id:     {team}")?;
+    if let Some((user, pass)) = admin_creds {
+        writeln!(out, "  admin user:  {user}")?;
+        writeln!(out, "  admin pass:  {pass}")?;
+    }
     if let Some(url) = url {
         show_invite(out, url, token)?;
     }
     writeln!(out, "  admin token: {token}")?;
     writeln!(out, "  public key:  {}", key.public_b64())?;
     writeln!(out)?;
-    writeln!(out, "  Paste the invite into ShardBrowser to join as the team's admin; keep it secret.")?;
-    writeln!(out, "  Lost it? `shardbrowser-team-server --print-invite` prints a new one.")?;
+    writeln!(out, "  Sign into LPBrowser with the admin user & password above, or paste the invite.")?;
+    writeln!(out, "  Reset admin login? `--set-admin <username> <password>`")?;
+    writeln!(out, "  Create user account? `--create-user <username> <password> [display_name]`")?;
+    writeln!(out, "  Lost invite? `--print-invite` prints a new one.")?;
     writeln!(out, "  To lock out every admin token, clear `admin_secret` from the meta table")?;
     writeln!(out, "  of {} and restart.", db_path.display())?;
     writeln!(out, "  The public key is what every launcher checks permissions with, and this")?;

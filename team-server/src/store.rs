@@ -21,6 +21,18 @@ use crate::view;
 
 /// The team's display name in the meta table.
 pub const META_TEAM_NAME: &str = "team_name";
+/// The admin's login username and password hash in the meta table.
+pub const META_ADMIN_USERNAME: &str = "admin_username";
+pub const META_ADMIN_PASSWORD_HASH: &str = "admin_password_hash";
+pub const DEFAULT_ADMIN_USERNAME: &str = "admin";
+
+#[derive(Debug)]
+pub enum MemberAuth {
+    NotFound,
+    BadPassword,
+    SwitchedOff,
+    Authenticated { member: Member, token: String },
+}
 
 pub struct Store {
     db: Mutex<Connection>,
@@ -449,7 +461,12 @@ pub struct Standing {
     pub grants: Vec<Grant>,
 }
 
-const MEMBER_COLUMNS: &str = "id, name, active, created_at, epoch, last_seen_at";
+const MEMBER_COLUMNS: &str =
+    "id, name, active, created_at, epoch, last_seen_at, username, (password_hash IS NOT NULL AND password_hash != '')";
+
+fn member_token_aad(id: &str) -> String {
+    format!("member-token:{id}")
+}
 
 fn member_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Member> {
     Ok(Member {
@@ -459,6 +476,8 @@ fn member_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Member> {
         created_at: r.get::<_, i64>(3)? as u64,
         epoch: r.get::<_, i64>(4)? as u64,
         last_seen_at: r.get::<_, Option<i64>>(5)?.map(|t| t as u64),
+        username: r.get::<_, Option<String>>(6)?.filter(|s| !s.is_empty()),
+        has_password: r.get::<_, i64>(7)? != 0,
     })
 }
 
@@ -1323,6 +1342,15 @@ impl Store {
         add_column(&tx, "trash", "created_at", "INTEGER")?;
         // Null until the member first uses their invite.
         add_column(&tx, "members", "last_seen_at", "INTEGER")?;
+        // Account login credentials and Vault-sealed session token for multi-device sync.
+        add_column(&tx, "members", "username", "TEXT")?;
+        add_column(&tx, "members", "password_hash", "TEXT")?;
+        add_column(&tx, "members", "token_sealed", "BLOB")?;
+        tx.execute_batch(
+            "CREATE UNIQUE INDEX IF NOT EXISTS members_username_uq
+             ON members(LOWER(username))
+             WHERE username IS NOT NULL AND username != '';",
+        )?;
         // Hashes of re-issued tokens, so their holder hears "replaced", not "removed".
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS replaced_tokens (
@@ -1413,6 +1441,7 @@ impl Store {
 
     /// Add a member. `token_hash` is the hash of the token shown to the admin
     /// once; the token itself never reaches this file.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn add_member(&self, id: &str, name: &str, token_hash: &str) -> Result<Member> {
         if id == ADMIN_ID {
             bail!("{ADMIN_ID} is the admin's own id, not a member's");
@@ -1431,7 +1460,241 @@ impl Store {
             created_at: created,
             epoch: 1,
             last_seen_at: None,
+            username: None,
+            has_password: false,
         })
+    }
+
+    /// Add a member with optional account login credentials (`username` + `password_hash`)
+    /// and seal their canonical session token with `Vault` so multiple devices can log in.
+    pub fn add_member_account(
+        &self,
+        id: &str,
+        name: &str,
+        token: &str,
+        username: Option<&str>,
+        password_hash: Option<&str>,
+    ) -> Result<Member> {
+        if id == ADMIN_ID {
+            bail!("{ADMIN_ID} is the admin's own id, not a member's");
+        }
+        let token_hash = crate::auth::token_hash(token);
+        let token_sealed = self.vault.seal(&member_token_aad(id), token.as_bytes())?;
+        let username = username.filter(|s| !s.is_empty());
+        let password_hash = password_hash.filter(|s| !s.is_empty());
+        let db = self.lock();
+        let created = now();
+        db.execute(
+            "INSERT INTO members(id, name, token_hash, token_sealed, username, password_hash, active, created_at, epoch)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, 1)",
+            params![id, name, token_hash, token_sealed, username, password_hash, created as i64],
+        )?;
+        Ok(Member {
+            id: id.into(),
+            name: name.into(),
+            active: true,
+            created_at: created,
+            epoch: 1,
+            last_seen_at: None,
+            username: username.map(str::to_owned),
+            has_password: password_hash.is_some(),
+        })
+    }
+
+    /// Read the admin account's login username and password hash.
+    pub fn admin_credentials(&self) -> Result<(String, Option<String>)> {
+        let db = self.lock();
+        let user: Option<String> = db
+            .query_row("SELECT value FROM meta WHERE key = ?1", params![META_ADMIN_USERNAME], |r| r.get(0))
+            .optional()?;
+        let pass: Option<String> = db
+            .query_row("SELECT value FROM meta WHERE key = ?1", params![META_ADMIN_PASSWORD_HASH], |r| r.get(0))
+            .optional()?;
+        Ok((
+            user.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| DEFAULT_ADMIN_USERNAME.to_string()),
+            pass.filter(|s| !s.is_empty()),
+        ))
+    }
+
+    /// Update the admin's username and/or password hash, refusing collisions with member usernames.
+    pub fn set_admin_credentials(&self, username: &str, password_hash: Option<&str>) -> Result<bool> {
+        let mut db = self.lock();
+        let tx = db.transaction()?;
+        let taken: bool = tx
+            .query_row(
+                "SELECT 1 FROM members WHERE LOWER(username) = LOWER(?1) LIMIT 1",
+                params![username],
+                |_| Ok(true),
+            )
+            .optional()?
+            .unwrap_or(false);
+        if taken {
+            return Ok(false);
+        }
+        tx.execute(
+            "INSERT INTO meta(key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![META_ADMIN_USERNAME, username],
+        )?;
+        if let Some(ph) = password_hash {
+            tx.execute(
+                "INSERT INTO meta(key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![META_ADMIN_PASSWORD_HASH, ph],
+            )?;
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Check whether `username` is already used by the admin or another member (`ignore_id` excluded).
+    pub fn username_taken(&self, username: &str, ignore_id: Option<&str>) -> Result<bool> {
+        let db = self.lock();
+        if ignore_id != Some(ADMIN_ID) {
+            let admin_user: String = db
+                .query_row("SELECT value FROM meta WHERE key = ?1", params![META_ADMIN_USERNAME], |r| r.get(0))
+                .optional()?
+                .filter(|s: &String| !s.trim().is_empty())
+                .unwrap_or_else(|| DEFAULT_ADMIN_USERNAME.to_string());
+            if admin_user.eq_ignore_ascii_case(username) {
+                return Ok(true);
+            }
+        }
+        let taken: bool = db
+            .query_row(
+                "SELECT 1 FROM members WHERE LOWER(username) = LOWER(?1) AND (?2 IS NULL OR id != ?2) LIMIT 1",
+                params![username, ignore_id],
+                |_| Ok(true),
+            )
+            .optional()?
+            .unwrap_or(false);
+        Ok(taken)
+    }
+
+    pub fn member_by_username(&self, username: &str) -> Result<Option<Member>> {
+        let db = self.lock();
+        let sql = format!("SELECT {MEMBER_COLUMNS} FROM members WHERE LOWER(username) = LOWER(?1)");
+        Ok(db.query_row(&sql, params![username], member_row).optional()?)
+    }
+
+    /// Verify a member's current password by member id.
+    pub fn verify_member_password(&self, id: &str, password: &str) -> Result<bool> {
+        let ph: Option<String> = {
+            let db = self.lock();
+            db.query_row(
+                "SELECT password_hash FROM members WHERE id = ?1",
+                params![id],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten()
+        };
+        Ok(ph.is_some_and(|h| crate::auth::verify_password(password, &h)))
+    }
+
+    /// Authenticate a member by `username` and `password`, returning their canonical token
+    /// so multiple devices can log into the same account without revoking each other.
+    pub fn authenticate_member(&self, username: &str, password: &str) -> Result<MemberAuth> {
+        let row: Option<(Member, Option<String>, Option<Vec<u8>>, String)> = {
+            let db = self.lock();
+            let sql = format!(
+                "SELECT {MEMBER_COLUMNS}, password_hash, token_sealed, token_hash
+                 FROM members WHERE LOWER(username) = LOWER(?1)"
+            );
+            db.query_row(&sql, params![username], |r| {
+                Ok((member_row(r)?, r.get(8)?, r.get(9)?, r.get(10)?))
+            })
+            .optional()?
+        };
+        let Some((member, password_hash, token_sealed, old_hash)) = row else {
+            return Ok(MemberAuth::NotFound);
+        };
+        let Some(ph) = password_hash.filter(|s| !s.is_empty()) else {
+            return Ok(MemberAuth::NotFound);
+        };
+        if !crate::auth::verify_password(password, &ph) {
+            return Ok(MemberAuth::BadPassword);
+        }
+        if !member.active {
+            return Ok(MemberAuth::SwitchedOff);
+        }
+        if let Some(sealed) = token_sealed {
+            if let Ok(bytes) = self.vault.open(&member_token_aad(&member.id), &sealed) {
+                if let Ok(tok) = String::from_utf8(bytes) {
+                    if !tok.is_empty() {
+                        return Ok(MemberAuth::Authenticated { member, token: tok });
+                    }
+                }
+            }
+        }
+        // Legacy member row without a sealed token: mint and seal one atomically.
+        let fresh = crate::auth::new_member_token();
+        let fresh_hash = crate::auth::token_hash(&fresh);
+        let fresh_sealed = self.vault.seal(&member_token_aad(&member.id), fresh.as_bytes())?;
+        {
+            let mut db = self.lock();
+            let tx = db.transaction()?;
+            tx.execute(
+                "INSERT OR REPLACE INTO replaced_tokens(token_hash, member_id, replaced_at) VALUES (?1, ?2, ?3)",
+                params![old_hash, member.id, now() as i64],
+            )?;
+            tx.execute(
+                "UPDATE members SET token_hash = ?2, token_sealed = ?3 WHERE id = ?1",
+                params![member.id, fresh_hash, fresh_sealed],
+            )?;
+            tx.commit()?;
+        }
+        Ok(MemberAuth::Authenticated { member, token: fresh })
+    }
+
+    /// Update a member's display name, username, password hash, and optionally rotate their token.
+    pub fn update_member_credentials(
+        &self,
+        id: &str,
+        name: Option<&str>,
+        username: Option<&str>,
+        password_hash: Option<&str>,
+        rotate_token: Option<&str>,
+    ) -> Result<Option<Member>> {
+        let mut db = self.lock();
+        let tx = db.transaction()?;
+        let old_hash: Option<String> = tx
+            .query_row("SELECT token_hash FROM members WHERE id = ?1", params![id], |r| r.get(0))
+            .optional()?;
+        let Some(old_hash) = old_hash else {
+            return Ok(None);
+        };
+        if let Some(n) = name {
+            tx.execute("UPDATE members SET name = ?2 WHERE id = ?1", params![id, n])?;
+        }
+        if let Some(u) = username {
+            let val = (!u.is_empty()).then_some(u);
+            tx.execute("UPDATE members SET username = ?2 WHERE id = ?1", params![id, val])?;
+        }
+        if let Some(ph) = password_hash {
+            tx.execute("UPDATE members SET password_hash = ?2 WHERE id = ?1", params![id, ph])?;
+        }
+        if let Some(tok) = rotate_token {
+            let new_hash = crate::auth::token_hash(tok);
+            let new_sealed = self.vault.seal(&member_token_aad(id), tok.as_bytes())?;
+            tx.execute(
+                "INSERT OR REPLACE INTO replaced_tokens(token_hash, member_id, replaced_at) VALUES (?1, ?2, ?3)",
+                params![old_hash, id, now() as i64],
+            )?;
+            tx.execute(
+                "UPDATE members SET token_hash = ?2, token_sealed = ?3, last_seen_at = NULL WHERE id = ?1",
+                params![id, new_hash, new_sealed],
+            )?;
+            self.seen.lock().unwrap().remove(id);
+        }
+        let member = member_in(&tx, id)?;
+        tx.commit()?;
+        Ok(member)
+    }
+
+    /// Reissue a member's token and seal the new token in `Vault`.
+    pub fn reissue_member_token(&self, id: &str, token: &str) -> Result<Option<Member>> {
+        self.update_member_credentials(id, None, None, None, Some(token))
     }
 
     pub fn member_by_token_hash(&self, token_hash: &str) -> Result<Option<Member>> {
@@ -1502,6 +1765,7 @@ impl Store {
 
     /// Put a new token in place of a member's: the old hash is kept as replaced,
     /// and they read as not seen until the new one is used. None: no such member.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn reissue_token(&self, id: &str, token_hash: &str) -> Result<Option<Member>> {
         let mut db = self.lock();
         let tx = db.transaction()?;

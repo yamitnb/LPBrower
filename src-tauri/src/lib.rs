@@ -1,5 +1,6 @@
 // ShardBrowser Launcher — Tauri backend.
 
+mod account;
 mod adblock;
 mod profile_icon;
 mod shortcut;
@@ -2212,7 +2213,9 @@ fn settings_save(mut value: settings::Settings) -> Result<(), String> {
             value.api_secret = cur.api_secret;
         }
     }
-    settings::save(&value).map_err(|e| e.to_string())
+    settings::save(&value).map_err(|e| e.to_string())?;
+    space::sync::touched();
+    Ok(())
 }
 
 // ---- Automation API ----
@@ -2422,6 +2425,133 @@ async fn profile_sync_take(id: String) -> Result<space::profile::ProfileMeta, St
     space::sync::profile_take(&id).await.map_err(|e| e.to_string())
 }
 
+// ---- Account authentication & workspace isolation ----
+
+#[tauri::command]
+fn account_state() -> Result<account::AccountState, String> {
+    account::state().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn account_login(
+    server: String,
+    username: String,
+    password: String,
+) -> Result<account::AccountState, String> {
+    account::login(&server, &username, &password).await
+}
+
+#[tauri::command]
+async fn account_logout() -> Result<account::AccountState, String> {
+    account::logout().await
+}
+
+#[tauri::command]
+async fn account_change_password(
+    current_password: String,
+    new_password: String,
+) -> Result<(), String> {
+    account::change_password(&current_password, &new_password).await
+}
+
+#[tauri::command]
+fn account_sync_views(views: Value) -> Result<(), String> {
+    account::sync_views(views)
+}
+
+#[tauri::command]
+fn account_get_views() -> Result<Value, String> {
+    account::get_views()
+}
+
+#[tauri::command]
+fn account_import_legacy() -> Result<usize, String> {
+    account::import_legacy_data()
+}
+
+#[tauri::command]
+async fn account_admin_users_list() -> Result<Vec<account::ManagedUser>, String> {
+    account::admin_users_list().await
+}
+
+#[tauri::command]
+async fn account_admin_user_create(
+    name: String,
+    username: Option<String>,
+    email: Option<String>,
+    password: String,
+    expires_at: Option<u64>,
+    max_profiles: Option<u64>,
+    note: Option<String>,
+) -> Result<account::ManagedUser, String> {
+    account::admin_user_create(
+        &name,
+        username.as_deref(),
+        email.as_deref(),
+        &password,
+        expires_at,
+        max_profiles,
+        note.as_deref(),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+async fn account_admin_user_update(
+    user_id: String,
+    name: Option<String>,
+    username: Option<String>,
+    email: Option<String>,
+    password: Option<String>,
+    expires_at: Option<u64>,
+    clear_expiry: Option<bool>,
+    max_profiles: Option<u64>,
+    note: Option<String>,
+    revoke_sessions: Option<bool>,
+) -> Result<account::ManagedUser, String> {
+    account::admin_user_update(
+        &user_id,
+        name.as_deref(),
+        username.as_deref(),
+        email.as_deref(),
+        password.as_deref(),
+        expires_at,
+        clear_expiry.unwrap_or(false),
+        max_profiles,
+        note.as_deref(),
+        revoke_sessions.unwrap_or(false),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn account_admin_user_set_active(
+    user_id: String,
+    active: bool,
+) -> Result<account::ManagedUser, String> {
+    account::admin_user_set_active(&user_id, active).await
+}
+
+#[tauri::command]
+async fn account_admin_user_delete(user_id: String) -> Result<(), String> {
+    account::admin_user_delete(&user_id).await
+}
+
+#[tauri::command]
+async fn account_admin_self_get() -> Result<account::AdminSelfAccount, String> {
+    account::admin_self_get().await
+}
+
+#[tauri::command]
+async fn account_admin_self_update(
+    username: Option<String>,
+    email: Option<String>,
+    new_password: Option<String>,
+) -> Result<account::AdminSelfAccount, String> {
+    account::admin_self_update(username.as_deref(), email.as_deref(), new_password.as_deref()).await
+}
+
 // ---- the Team page: the admin's commands go with the admin token ----
 
 #[tauri::command]
@@ -2431,8 +2561,50 @@ async fn team_admin_overview(team_id: String) -> Result<space::admin::TeamOvervi
 
 /// The invite is shown once: the server's address, "#" and the new token.
 #[tauri::command]
-async fn team_admin_member_create(team_id: String, name: String) -> Result<space::admin::CreatedMember, String> {
-    space::admin::member_create(&team_id, &name).await.map_err(|e| e.to_string())
+async fn team_admin_member_create(
+    team_id: String,
+    name: String,
+    username: Option<String>,
+    password: Option<String>,
+) -> Result<space::admin::CreatedMember, String> {
+    space::admin::member_create(&team_id, &name, username.as_deref(), password.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn team_admin_member_credentials(
+    team_id: String,
+    member_id: String,
+    name: Option<String>,
+    username: Option<String>,
+    password: Option<String>,
+) -> Result<space::admin::TeamMember, String> {
+    space::admin::member_set_credentials(
+        &team_id,
+        &member_id,
+        name.as_deref(),
+        username.as_deref(),
+        password.as_deref(),
+    )
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn team_admin_account_get(team_id: String) -> Result<space::admin::AdminAccountInfo, String> {
+    space::admin::admin_account_get(&team_id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn team_admin_account_update(
+    team_id: String,
+    username: Option<String>,
+    new_password: Option<String>,
+) -> Result<space::admin::AdminAccountInfo, String> {
+    space::admin::admin_account_update(&team_id, username.as_deref(), new_password.as_deref())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -3443,8 +3615,25 @@ pub fn run() {
             space_set,
             team_join,
             team_leave,
+            account_state,
+            account_login,
+            account_logout,
+            account_change_password,
+            account_sync_views,
+            account_get_views,
+            account_import_legacy,
+            account_admin_users_list,
+            account_admin_user_create,
+            account_admin_user_update,
+            account_admin_user_set_active,
+            account_admin_user_delete,
+            account_admin_self_get,
+            account_admin_self_update,
             team_admin_overview,
             team_admin_member_create,
+            team_admin_member_credentials,
+            team_admin_account_get,
+            team_admin_account_update,
             team_admin_member_set_active,
             team_admin_member_delete,
             team_admin_member_reissue,
@@ -3599,11 +3788,19 @@ pub fn run() {
             // the window opens on "A reset didn’t finish" (undo or finish).
             let reset_pending = reset::check_pending();
 
+            // Activate the logged-in account's isolated workspace (or the signed-out
+            // sandbox) BEFORE reading settings, profiles, or sync links.
+            account::restore_at_start();
+
             // Point the heavy directories wherever the operator moved them,
             // before anything reads a profile.
             if let Ok(s) = settings::load() {
                 if let Some(root) = s.data_root.as_deref().filter(|r| !r.is_empty()) {
-                    store::set_data_root(Some(std::path::PathBuf::from(root)));
+                    if let Some(ws) = store::account_workspace().filter(|w| w != account::UNAUTH_WORKSPACE) {
+                        store::set_data_root(Some(std::path::PathBuf::from(root).join("accounts").join(ws)));
+                    } else if store::account_workspace().is_none() {
+                        store::set_data_root(Some(std::path::PathBuf::from(root)));
+                    }
                 }
             }
 
@@ -3687,6 +3884,8 @@ pub fn run() {
             space::open::sweep();
             // The teams joined: their permissions and live channels.
             space::live::follow_joined();
+            // The signed-in personal sync account's live channel.
+            space::live::follow_sync();
             // The person's own space, synced in the background.
             space::sync::start();
             // The Web Store asked about linked extensions every 5 h.

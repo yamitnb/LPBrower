@@ -125,6 +125,23 @@ export type MockState = {
   spaceData?: Record<string, SpaceData>;
   /** Personal sync and what its servers keep (syncServer.ts). */
   sync?: MockSync;
+  /** Signed-in LPBrowser account state for mock mode. */
+  account?: {
+    session: {
+      server: string;
+      team_id: string;
+      team_name: string;
+      user_id: string;
+      username: string;
+      display_name: string;
+      admin: boolean;
+      workspace_key: string;
+    } | null;
+    last_server: string;
+    last_username: string;
+    password: string;
+    views?: unknown;
+  };
   /** The wallet in cents once a purchase has charged it; absent: PS_ME's. */
   psBalance?: number;
   automation: Project[];

@@ -34,7 +34,7 @@ pub fn set_tell(tell: Tell) {
     let _ = app_tell().set(tell);
 }
 
-pub(super) fn default_tell() -> Tell {
+pub(crate) fn default_tell() -> Tell {
     app_tell().get().cloned().unwrap_or_else(|| Arc::new(|_: &str, _| {}))
 }
 
@@ -48,6 +48,159 @@ enum Nudge {
 fn followers() -> MutexGuard<'static, HashMap<String, mpsc::UnboundedSender<Nudge>>> {
     static MAP: OnceLock<Mutex<HashMap<String, mpsc::UnboundedSender<Nudge>>>> = OnceLock::new();
     MAP.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The personal sync account's own live WebSocket task (independent of Team collaboration).
+fn sync_follower() -> MutexGuard<'static, Option<mpsc::UnboundedSender<Nudge>>> {
+    static SYNC_F: OnceLock<Mutex<Option<mpsc::UnboundedSender<Nudge>>>> = OnceLock::new();
+    SYNC_F.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Stop all active live sockets (e.g. when signing out or switching accounts).
+pub fn stop_all() {
+    {
+        let mut sf = sync_follower();
+        if let Some(tx) = sf.take() {
+            let _ = tx.send(Nudge::Stop);
+        }
+    }
+    let mut f = followers();
+    for (_, tx) in f.drain() {
+        let _ = tx.send(Nudge::Stop);
+    }
+}
+
+/// Open and maintain the real-time `/live` WebSocket for the personal cloud sync account,
+/// completely independent of `teams.json` Team memberships.
+pub fn follow_sync() {
+    if crate::team::sync_place().is_none() {
+        let mut sf = sync_follower();
+        if let Some(tx) = sf.take() {
+            let _ = tx.send(Nudge::Stop);
+        }
+        return;
+    }
+    let mut sf = sync_follower();
+    if sf.as_ref().is_some_and(|tx| !tx.is_closed()) {
+        return;
+    }
+    let (tx, rx) = mpsc::unbounded_channel();
+    *sf = Some(tx);
+    drop(sf);
+    spawn(run_sync(default_tell(), rx));
+}
+
+/// Reconnect the personal cloud sync live socket after rotating the user's password/token.
+pub fn restart_sync() {
+    {
+        let mut sf = sync_follower();
+        if let Some(tx) = sf.take() {
+            let _ = tx.send(Nudge::Stop);
+        }
+    }
+    follow_sync();
+}
+
+async fn run_sync(tell: Tell, mut nudges: mpsc::UnboundedReceiver<Nudge>) {
+    let mut wait = Backoff::new();
+    loop {
+        let Ok(client) = TeamClient::for_sync() else { break };
+        let client = client.quiet();
+        let gone = match connected_sync(&client, &mut nudges, &mut wait).await {
+            Ended::Stop => break,
+            Ended::Gone(loss) => Some(loss),
+            Ended::Lost => confirmed_sync_lost(&client).await,
+            Ended::Dropped => None,
+        };
+        if let Some(loss) = gone {
+            if client.is_current_sync() {
+                let reason = match loss {
+                    Loss::Withdrawn => "revoked",
+                    Loss::Expired => "expired",
+                    Loss::Replaced => "token_replaced",
+                };
+                crate::account::on_sync_loss(reason, &tell);
+            }
+            break;
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(wait.next()) => {}
+            n = nudges.recv() => match n {
+                None | Some(Nudge::Stop) => break,
+                Some(Nudge::Confirm) => {
+                    if let Some(loss) = confirmed_sync_lost(&client).await {
+                        if client.is_current_sync() {
+                            let reason = match loss {
+                                Loss::Withdrawn => "revoked",
+                                Loss::Expired => "expired",
+                                Loss::Replaced => "token_replaced",
+                            };
+                            crate::account::on_sync_loss(reason, &tell);
+                        }
+                        break;
+                    }
+                }
+            },
+        }
+    }
+}
+
+async fn connected_sync(
+    client: &TeamClient,
+    nudges: &mut mpsc::UnboundedReceiver<Nudge>,
+    wait: &mut Backoff,
+) -> Ended {
+    let mut socket = match client.live().await {
+        Ok(s) => s,
+        Err(e) if e.access_lost() => return Ended::Lost,
+        Err(_) => return Ended::Dropped,
+    };
+    wait.reset();
+    super::sync::nudge();
+    let mut ping = tokio::time::interval(PING_EVERY);
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    ping.tick().await;
+    let mut heard_at = Instant::now();
+    loop {
+        tokio::select! {
+            heard = socket.hear() => {
+                heard_at = Instant::now();
+                match heard {
+                    Heard::Closed => return Ended::Dropped,
+                    Heard::Event(LiveEvent::Revoked) => {
+                        return Ended::Gone(confirmed_sync_lost(client).await.unwrap_or(Loss::Withdrawn));
+                    }
+                    Heard::Event(LiveEvent::TokenReplaced) => return Ended::Gone(Loss::Replaced),
+                    Heard::Event(LiveEvent::PersonalChanged { .. }) => {
+                        super::sync::nudge();
+                    }
+                    Heard::Event(_) | Heard::Alive => {}
+                }
+            }
+            n = nudges.recv() => match n {
+                None | Some(Nudge::Stop) => return Ended::Stop,
+                Some(Nudge::Confirm) => {
+                    if let Some(loss) = confirmed_sync_lost(client).await {
+                        return Ended::Gone(loss);
+                    }
+                }
+            },
+            _ = ping.tick() => {
+                if heard_at.elapsed() > SILENT_FOR || !socket.ping().await {
+                    return Ended::Dropped;
+                }
+            }
+        }
+    }
+}
+
+async fn confirmed_sync_lost(client: &TeamClient) -> Option<Loss> {
+    match client.call(super::client::Method::GET, "/me", None).await {
+        Err(e) if e.token_replaced() => Some(Loss::Replaced),
+        Err(e) if e.account_expired() => Some(Loss::Expired),
+        Err(e) if e.access_lost() => Some(Loss::Withdrawn),
+        _ => None,
+    }
 }
 
 /// Follow every team joined and not withdrawn, in use or not, and stop
@@ -125,6 +278,8 @@ pub(super) fn spawn(f: impl Future<Output = ()> + Send + 'static) {
 enum Loss {
     /// Switched off or removed.
     Withdrawn,
+    /// Account license expired.
+    Expired,
     /// The token was re-issued: still a member, under the new invite.
     Replaced,
 }
@@ -324,7 +479,7 @@ fn lose(client: &TeamClient, loss: Loss, tell: &Tell) {
     let Some(team_id) = client.team() else { return };
     let lost = |server: &str, token: &str| client.made_with(server, token);
     match loss {
-        Loss::Withdrawn => revoke(team_id, lost, tell),
+        Loss::Withdrawn | Loss::Expired => revoke(team_id, lost, tell),
         Loss::Replaced => replaced(team_id, lost, tell),
     }
 }
@@ -429,6 +584,7 @@ fn revoke(team_id: &str, lost: impl Fn(&str, &str) -> bool, tell: &Tell) {
     match saved {
         Ok(st) => {
             tell("space-changed", serde_json::to_value(&st.space).unwrap_or_default());
+            crate::account::on_live_loss(team_id, "revoked", tell);
             let name = name.unwrap_or_else(|| "A team".into());
             crate::notify_warning(format!("{name} withdrew this launcher's access."));
         }
@@ -454,6 +610,7 @@ fn replaced(team_id: &str, lost: impl Fn(&str, &str) -> bool, tell: &Tell) {
     match saved {
         Ok(st) => {
             tell("space-changed", serde_json::to_value(&st.space).unwrap_or_default());
+            crate::account::on_live_loss(team_id, "token_replaced", tell);
             let name = name.unwrap_or_else(|| "A team".into());
             crate::notify_warning(format!("{name} replaced this launcher's invite: paste the new one from the team's admin."));
         }

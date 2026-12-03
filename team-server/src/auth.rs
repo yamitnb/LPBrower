@@ -19,8 +19,114 @@ use ed25519_dalek::SigningKey;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::num::NonZeroU32;
 
 use crate::model::Grant;
+
+pub const PASSWORD_MIN_LEN: usize = 6;
+pub const PASSWORD_MAX_LEN: usize = 256;
+pub const USERNAME_MIN_LEN: usize = 2;
+pub const USERNAME_MAX_LEN: usize = 64;
+const PBKDF2_ITERS: u32 = 100_000;
+
+/// Normalize and validate an account username or email (`2..=64` ASCII chars:
+/// letters, digits, `.`, `_`, `-`, `@`, starting and ending with alphanumeric).
+pub fn clean_username(raw: &str) -> Option<String> {
+    let s = raw.trim().to_ascii_lowercase();
+    let len = s.len();
+    if !(USERNAME_MIN_LEN..=USERNAME_MAX_LEN).contains(&len) {
+        return None;
+    }
+    let bytes = s.as_bytes();
+    if !bytes[0].is_ascii_alphanumeric() || !bytes[len - 1].is_ascii_alphanumeric() {
+        return None;
+    }
+    let valid = bytes
+        .iter()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(*b, b'.' | b'_' | b'-' | b'@'));
+    valid.then_some(s)
+}
+
+/// Check that a password satisfies length bounds (`6..=256` characters) and is not blank.
+pub fn check_password_len(password: &str) -> Result<(), &'static str> {
+    let n = password.chars().count();
+    if password.trim().is_empty() || n < PASSWORD_MIN_LEN {
+        return Err("a password must be at least 6 characters");
+    }
+    if n > PASSWORD_MAX_LEN {
+        return Err("a password is at most 256 characters");
+    }
+    Ok(())
+}
+
+/// Hash a password with PBKDF2-HMAC-SHA256 and a fresh 16-byte CSPRNG salt.
+pub fn hash_password(password: &str) -> String {
+    use rand::RngCore;
+    let mut salt = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut salt);
+    let mut dk = [0u8; 32];
+    ring::pbkdf2::derive(
+        ring::pbkdf2::PBKDF2_HMAC_SHA256,
+        NonZeroU32::new(PBKDF2_ITERS).expect("non-zero iterations"),
+        &salt,
+        password.as_bytes(),
+        &mut dk,
+    );
+    format!(
+        "pbkdf2-sha256${PBKDF2_ITERS}${}${}",
+        URL_SAFE_NO_PAD.encode(salt),
+        URL_SAFE_NO_PAD.encode(dk)
+    )
+}
+
+/// Constant-time verification of a password against a `hash_password` string.
+pub fn verify_password(password: &str, stored: &str) -> bool {
+    let mut parts = stored.split('$');
+    let (Some(alg), Some(iters_str), Some(salt_b64), Some(dk_b64), None) = (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    ) else {
+        return false;
+    };
+    if alg != "pbkdf2-sha256" {
+        return false;
+    }
+    let Ok(iters) = iters_str.parse::<u32>() else { return false };
+    let Some(iters) = NonZeroU32::new(iters) else { return false };
+    let (Ok(salt), Ok(dk)) = (URL_SAFE_NO_PAD.decode(salt_b64), URL_SAFE_NO_PAD.decode(dk_b64)) else {
+        return false;
+    };
+    if salt.is_empty() || dk.len() != 32 {
+        return false;
+    }
+    ring::pbkdf2::verify(
+        ring::pbkdf2::PBKDF2_HMAC_SHA256,
+        iters,
+        &salt,
+        password.as_bytes(),
+        &dk,
+    )
+    .is_ok()
+}
+
+/// Readable random password for first-run admin bootstrap (`xxxx-xxxx-xxxx-xxxx`).
+pub fn generate_password() -> String {
+    use rand::RngCore;
+    const ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut raw = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut raw);
+    let mut out = String::with_capacity(19);
+    for (i, b) in raw.iter().enumerate() {
+        if i > 0 && i % 4 == 0 {
+            out.push('-');
+        }
+        out.push(ALPHABET[(*b as usize) % ALPHABET.len()] as char);
+    }
+    out
+}
 
 /// How long a permission is good for. Short, because this is also how long a
 /// member keeps working after the server becomes unreachable — the answer the
@@ -351,5 +457,27 @@ mod tests {
         let token = key.sign(&permission_for("m1", "t", 1, vec![], 600)).unwrap();
         assert!(verify_permission("not base64 at all!!", &token).is_err());
         assert!(verify_permission(&URL_SAFE_NO_PAD.encode([0u8; 8]), &token).is_err());
+    }
+
+    #[test]
+    fn password_hashes_verify_only_matching_passwords_and_usernames_normalize() {
+        let pw = "S3cr3t-Pass!";
+        let h1 = hash_password(pw);
+        let h2 = hash_password(pw);
+        assert_ne!(h1, h2, "distinct salts produce distinct hashes");
+        assert!(verify_password(pw, &h1));
+        assert!(verify_password(pw, &h2));
+        assert!(!verify_password("wrong-pass", &h1));
+        assert!(!verify_password(pw, "corrupted$hash"));
+
+        assert_eq!(clean_username("  NhanVien.01@Company.vn "), Some("nhanvien.01@company.vn".into()));
+        assert_eq!(clean_username("a"), None);
+        assert_eq!(clean_username(".bad"), None);
+        assert_eq!(clean_username("bad space"), None);
+        assert!(check_password_len("12345").is_err());
+        assert!(check_password_len("123456").is_ok());
+        let gen = generate_password();
+        assert_eq!(gen.len(), 19);
+        assert!(check_password_len(&gen).is_ok());
     }
 }

@@ -81,7 +81,7 @@ use axum::middleware::{self, Next};
 use axum::http::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -96,8 +96,8 @@ use crate::model::{
 };
 use crate::store::{
     personal_space, BlobMeta, BodyRef, Folder, FolderDelete, FolderRename, Item, Lease, Listed,
-    ProfileFields, ProxyFields, Refusal, Restored, SessionHead, Standing, Store, StoredItem,
-    TeamProxy, TrashItem, TrashKind, Upload, Writer, CHUNK, META_TEAM_NAME, TEAM,
+    MemberAuth, ProfileFields, ProxyFields, Refusal, Restored, SessionHead, Standing, Store,
+    StoredItem, TeamProxy, TrashItem, TrashKind, Upload, Writer, CHUNK, META_TEAM_NAME, TEAM,
 };
 use hyper::body::{Frame, SizeHint};
 
@@ -203,6 +203,8 @@ pub fn router(state: AppState) -> Router {
         .route("/admin/members/:id", patch(member_set_active).delete(member_delete))
         .route("/admin/members/:id/grants", get(member_grants).put(member_set_grants))
         .route("/admin/members/:id/token", post(member_reissue))
+        .route("/admin/members/:id/credentials", put(member_set_credentials))
+        .route("/admin/account", get(admin_account_get).patch(admin_account_update))
         .route("/admin/folders", post(admin_folder_create))
         .route(
             "/admin/folders/:name",
@@ -214,6 +216,7 @@ pub fn router(state: AppState) -> Router {
     // The admin token passes this door too, as the admin principal.
     let member = Router::new()
         .route("/me", get(me_get))
+        .route("/me/password", post(me_change_password))
         .route("/permission", get(permission_get))
         .route("/live", get(live_ws))
         .route("/profiles", get(profiles_list))
@@ -267,6 +270,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route(team_wire::VOUCH, post(vouch))
+        .route("/auth/login", post(auth_login))
         .merge(admin)
         .merge(member)
         .layer(DefaultBodyLimit::max(MAX_BODY))
@@ -325,6 +329,9 @@ pub mod code {
     pub const METHOD: &str = "method_not_allowed";
     /// A vouch for a token this server never issued, or one since removed.
     pub const UNKNOWN_TOKEN: &str = team_wire::UNKNOWN_TOKEN;
+    pub const INVALID_CREDENTIALS: &str = "invalid_credentials";
+    pub const USERNAME_TAKEN: &str = "username_taken";
+    pub const RATE_LIMITED: &str = "rate_limited";
     pub const INTERNAL: &str = "internal";
 }
 
@@ -565,6 +572,8 @@ fn admin_member() -> Member {
         created_at: 0,
         epoch: ADMIN_EPOCH,
         last_seen_at: None,
+        username: None,
+        has_password: false,
     }
 }
 
@@ -805,11 +814,180 @@ async fn vouch(State(st): State<AppState>, Json(v): Json<team_wire::Vouch>) -> R
     Ok(Json(team_wire::Vouched::new(&hash, &challenge, &st.key.public_raw())))
 }
 
+// ---- account login & password management ----
+
+const LOGIN_WINDOW_SECS: u64 = 60;
+const LOGIN_MAX_FAILS: u32 = 12;
+
+fn login_limiter() -> &'static std::sync::Mutex<HashMap<(String, String), (u32, u64)>> {
+    static LIMITER: std::sync::OnceLock<std::sync::Mutex<HashMap<(String, String), (u32, u64)>>> =
+        std::sync::OnceLock::new();
+    LIMITER.get_or_init(Default::default)
+}
+
+fn check_login_rate(team: &str, user: &str) -> Result<(), ApiError> {
+    let now = auth::unix_now();
+    let mut map = login_limiter().lock().unwrap_or_else(|e| e.into_inner());
+    map.retain(|_, (_, started)| now.saturating_sub(*started) < LOGIN_WINDOW_SECS);
+    if let Some((fails, started)) = map.get(&(team.to_owned(), user.to_owned())) {
+        if now.saturating_sub(*started) < LOGIN_WINDOW_SECS && *fails >= LOGIN_MAX_FAILS {
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                code::RATE_LIMITED,
+                "too many failed login attempts: wait a minute and try again",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn note_login_fail(team: &str, user: &str) {
+    let now = auth::unix_now();
+    let mut map = login_limiter().lock().unwrap_or_else(|e| e.into_inner());
+    let entry = map
+        .entry((team.to_owned(), user.to_owned()))
+        .or_insert((0, now));
+    if now.saturating_sub(entry.1) >= LOGIN_WINDOW_SECS {
+        *entry = (1, now);
+    } else {
+        entry.0 = entry.0.saturating_add(1);
+    }
+}
+
+fn clear_login_fails(team: &str, user: &str) {
+    let mut map = login_limiter().lock().unwrap_or_else(|e| e.into_inner());
+    map.remove(&(team.to_owned(), user.to_owned()));
+}
+
+#[derive(Deserialize)]
+struct LoginRequest {
+    username: String,
+    password: String,
+    #[serde(default)]
+    challenge: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct AccountInfo {
+    id: String,
+    username: String,
+    name: String,
+    admin: bool,
+}
+
+#[derive(Serialize)]
+struct LoginAnswer {
+    token: String,
+    perm_key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    proof: Option<String>,
+    account: AccountInfo,
+    team: TeamInfo,
+}
+
+fn invalid_credentials() -> ApiError {
+    ApiError::new(
+        StatusCode::UNAUTHORIZED,
+        code::INVALID_CREDENTIALS,
+        "invalid username or password",
+    )
+}
+
+fn username_taken_err() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        code::USERNAME_TAKEN,
+        "that username is already taken",
+    )
+}
+
+async fn auth_login(
+    State(st): State<AppState>,
+    Json(body): Json<LoginRequest>,
+) -> Result<Json<LoginAnswer>, ApiError> {
+    let raw_user = body.username.trim().to_ascii_lowercase();
+    if raw_user.is_empty() || body.password.is_empty() {
+        return Err(invalid_credentials());
+    }
+    check_login_rate(&st.team, &raw_user)?;
+
+    let challenge_bytes = match &body.challenge {
+        Some(c) if !c.is_empty() => {
+            let v = team_wire::Vouch { member: None, admin: None, challenge: c.clone() };
+            Some(v.challenge_bytes().ok_or_else(|| ApiError::bad("a challenge needs 32 bytes"))?)
+        }
+        _ => None,
+    };
+
+    let (admin_user, admin_ph) = st.store.admin_credentials()?;
+    if raw_user.eq_ignore_ascii_case(&admin_user) {
+        let ok = admin_ph
+            .as_deref()
+            .is_some_and(|ph| auth::verify_password(&body.password, ph));
+        if !ok {
+            note_login_fail(&st.team, &raw_user);
+            return Err(invalid_credentials());
+        }
+        clear_login_fails(&st.team, &raw_user);
+        let token = auth::mint_admin(&st.admin_secret, crate::ADMIN_BOOTSTRAP_TTL_SECS)?;
+        let proof = challenge_bytes.map(|ch| {
+            team_wire::Vouched::new(&auth::token_hash(&token), &ch, &st.key.public_raw()).proof
+        });
+        return Ok(Json(LoginAnswer {
+            token,
+            perm_key: st.key.public_b64(),
+            proof,
+            account: AccountInfo {
+                id: ADMIN_ID.into(),
+                username: admin_user,
+                name: ADMIN_NAME.into(),
+                admin: true,
+            },
+            team: TeamInfo { id: st.team.to_string(), name: team_name(&st)? },
+        }));
+    }
+
+    match st.store.authenticate_member(&raw_user, &body.password)? {
+        MemberAuth::Authenticated { member, token } => {
+            clear_login_fails(&st.team, &raw_user);
+            let hash = auth::token_hash(&token);
+            if let Err(e) = st.store.seen(&member.id, &hash) {
+                tracing::warn!("last seen: {e:#}");
+            }
+            let proof = challenge_bytes.map(|ch| {
+                team_wire::Vouched::new(&hash, &ch, &st.key.public_raw()).proof
+            });
+            let username = member.username.unwrap_or(raw_user);
+            Ok(Json(LoginAnswer {
+                token,
+                perm_key: st.key.public_b64(),
+                proof,
+                account: AccountInfo {
+                    id: member.id,
+                    username,
+                    name: member.name,
+                    admin: false,
+                },
+                team: TeamInfo { id: st.team.to_string(), name: team_name(&st)? },
+            }))
+        }
+        MemberAuth::SwitchedOff => Err(ApiError::switched_off()),
+        MemberAuth::NotFound | MemberAuth::BadPassword => {
+            note_login_fail(&st.team, &raw_user);
+            Err(invalid_credentials())
+        }
+    }
+}
+
 // ---- admin ----
 
 #[derive(Deserialize)]
 struct NewMember {
     name: String,
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default)]
+    password: Option<String>,
 }
 
 /// The one time a token exists outside the member's own machine: made, or
@@ -832,9 +1010,42 @@ async fn members_create(
     if name.is_empty() {
         return Err(ApiError::bad("a member needs a name"));
     }
+    let clean_user = match body.username.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => {
+            let u = auth::clean_username(raw).ok_or_else(|| {
+                ApiError::bad("a username is 2 to 64 letters, digits, '.', '_', '-' or '@'")
+            })?;
+            if st.store.username_taken(&u, None)? {
+                return Err(username_taken_err());
+            }
+            Some(u)
+        }
+        None => None,
+    };
+    let password_hash = match body.password.as_deref().filter(|s| !s.is_empty()) {
+        Some(pw) => {
+            if clean_user.is_none() {
+                return Err(ApiError::bad("a password requires a username"));
+            }
+            auth::check_password_len(pw).map_err(ApiError::bad)?;
+            Some(auth::hash_password(pw))
+        }
+        None => {
+            if clean_user.is_some() {
+                return Err(ApiError::bad("an account username requires a password"));
+            }
+            None
+        }
+    };
     let token = auth::new_member_token();
     let id = uuid::Uuid::new_v4().to_string();
-    let member = st.store.add_member(&id, name, &auth::token_hash(&token))?;
+    let member = st.store.add_member_account(
+        &id,
+        name,
+        &token,
+        clean_user.as_deref(),
+        password_hash.as_deref(),
+    )?;
     Ok((StatusCode::CREATED, Json(CreatedMember { member, token })))
 }
 
@@ -893,9 +1104,128 @@ async fn member_reissue(
 ) -> Result<Json<CreatedMember>, ApiError> {
     require_admin(&st, &headers)?;
     let token = auth::new_member_token();
-    let member = st.store.reissue_token(&id, &auth::token_hash(&token))?.ok_or_else(ApiError::missing)?;
+    let member = st.store.reissue_member_token(&id, &token)?.ok_or_else(ApiError::missing)?;
     st.hub.send_to(&id, Event::TokenReplaced).await;
     Ok(Json(CreatedMember { member, token }))
+}
+
+#[derive(Deserialize)]
+struct SetMemberCredentials {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default)]
+    password: Option<String>,
+}
+
+async fn member_set_credentials(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<SetMemberCredentials>,
+) -> Result<Json<Member>, ApiError> {
+    require_admin(&st, &headers)?;
+    let existing = st.store.member(&id)?.ok_or_else(ApiError::missing)?;
+    let clean_name = match body.name.as_deref() {
+        Some(n) => {
+            let trimmed = label(n.trim())?;
+            if trimmed.is_empty() {
+                return Err(ApiError::bad("a member needs a name"));
+            }
+            Some(trimmed.to_owned())
+        }
+        None => None,
+    };
+    let clean_user = match body.username.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => {
+            let u = auth::clean_username(raw).ok_or_else(|| {
+                ApiError::bad("a username is 2 to 64 letters, digits, '.', '_', '-' or '@'")
+            })?;
+            if st.store.username_taken(&u, Some(&id))? {
+                return Err(username_taken_err());
+            }
+            Some(u)
+        }
+        None => None,
+    };
+    let password_hash = match body.password.as_deref().filter(|s| !s.is_empty()) {
+        Some(pw) => {
+            if clean_user.is_none() && existing.username.is_none() {
+                return Err(ApiError::bad("a password requires a username"));
+            }
+            auth::check_password_len(pw).map_err(ApiError::bad)?;
+            Some(auth::hash_password(pw))
+        }
+        None => None,
+    };
+    let rotate_token = password_hash.as_ref().map(|_| auth::new_member_token());
+    let updated = st
+        .store
+        .update_member_credentials(
+            &id,
+            clean_name.as_deref(),
+            clean_user.as_deref(),
+            password_hash.as_deref(),
+            rotate_token.as_deref(),
+        )?
+        .ok_or_else(ApiError::missing)?;
+    if rotate_token.is_some() {
+        st.hub.send_to(&id, Event::TokenReplaced).await;
+    }
+    Ok(Json(updated))
+}
+
+#[derive(Serialize)]
+struct AdminAccountView {
+    username: String,
+    has_password: bool,
+}
+
+async fn admin_account_get(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<AdminAccountView>, ApiError> {
+    require_admin(&st, &headers)?;
+    let (username, ph) = st.store.admin_credentials()?;
+    Ok(Json(AdminAccountView { username, has_password: ph.is_some() }))
+}
+
+#[derive(Deserialize)]
+struct AdminAccountUpdate {
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default)]
+    new_password: Option<String>,
+}
+
+async fn admin_account_update(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<AdminAccountUpdate>,
+) -> Result<Json<AdminAccountView>, ApiError> {
+    require_admin(&st, &headers)?;
+    let (cur_user, cur_ph) = st.store.admin_credentials()?;
+    let next_user = match body.username.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => auth::clean_username(raw).ok_or_else(|| {
+            ApiError::bad("a username is 2 to 64 letters, digits, '.', '_', '-' or '@'")
+        })?,
+        None => cur_user,
+    };
+    let next_ph = match body.new_password.as_deref().filter(|s| !s.is_empty()) {
+        Some(pw) => {
+            auth::check_password_len(pw).map_err(ApiError::bad)?;
+            Some(auth::hash_password(pw))
+        }
+        None => None,
+    };
+    if !st.store.set_admin_credentials(&next_user, next_ph.as_deref())? {
+        return Err(username_taken_err());
+    }
+    Ok(Json(AdminAccountView {
+        username: next_user,
+        has_password: next_ph.is_some() || cur_ph.is_some(),
+    }))
 }
 
 /// Remove a member for good. Everything they made stays in the team — it was
@@ -1111,6 +1441,8 @@ async fn permission_get(
 struct MemberInfo {
     id: String,
     name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    username: Option<String>,
 }
 
 /// What a launcher binds with: the team, who it is there, and the key that
@@ -1125,18 +1457,83 @@ struct Me {
     /// The address the owner said launchers reach the server at; the admin's only.
     #[serde(skip_serializing_if = "Option::is_none")]
     public_url: Option<String>,
+    /// Account identity when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account: Option<AccountInfo>,
 }
 
 async fn me_get(State(st): State<AppState>, headers: HeaderMap) -> Result<Json<Me>, ApiError> {
     let c = require_member(&st, &headers)?;
-    let member = (!c.admin).then(|| MemberInfo { id: c.member.id.clone(), name: c.member.name.clone() });
+    let account = if c.admin {
+        let (username, ph) = st.store.admin_credentials()?;
+        ph.map(|_| AccountInfo {
+            id: ADMIN_ID.into(),
+            username,
+            name: ADMIN_NAME.into(),
+            admin: true,
+        })
+    } else {
+        c.member.username.as_ref().map(|username| AccountInfo {
+            id: c.member.id.clone(),
+            username: username.clone(),
+            name: c.member.name.clone(),
+            admin: false,
+        })
+    };
+    let member = (!c.admin).then(|| MemberInfo {
+        id: c.member.id.clone(),
+        name: c.member.name.clone(),
+        username: c.member.username.clone(),
+    });
     Ok(Json(Me {
         team: TeamInfo { id: st.team.to_string(), name: team_name(&st)? },
         member,
         admin: c.admin,
         perm_key: st.key.public_b64(),
         public_url: st.public_url.as_deref().filter(|_| c.admin).map(str::to_owned),
+        account,
     }))
+}
+
+#[derive(Deserialize)]
+struct ChangePasswordBody {
+    current_password: String,
+    new_password: String,
+}
+
+#[derive(Serialize)]
+struct PasswordChanged {
+    ok: bool,
+    token: String,
+}
+
+async fn me_change_password(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<ChangePasswordBody>,
+) -> Result<Json<PasswordChanged>, ApiError> {
+    let c = require_member(&st, &headers)?;
+    auth::check_password_len(&body.new_password).map_err(ApiError::bad)?;
+    if c.admin {
+        let (admin_user, admin_ph) = st.store.admin_credentials()?;
+        if !admin_ph.as_deref().is_some_and(|ph| auth::verify_password(&body.current_password, ph)) {
+            return Err(invalid_credentials());
+        }
+        let next_ph = auth::hash_password(&body.new_password);
+        st.store.set_admin_credentials(&admin_user, Some(&next_ph))?;
+        let token = auth::mint_admin(&st.admin_secret, crate::ADMIN_BOOTSTRAP_TTL_SECS)?;
+        return Ok(Json(PasswordChanged { ok: true, token }));
+    }
+    if !st.store.verify_member_password(&c.member.id, &body.current_password)? {
+        return Err(invalid_credentials());
+    }
+    let next_ph = auth::hash_password(&body.new_password);
+    let next_token = auth::new_member_token();
+    st.store
+        .update_member_credentials(&c.member.id, None, None, Some(&next_ph), Some(&next_token))?
+        .ok_or_else(ApiError::missing)?;
+    st.hub.send_to(&c.member.id, Event::TokenReplaced).await;
+    Ok(Json(PasswordChanged { ok: true, token: next_token }))
 }
 
 // ---- the live channel ----
@@ -3198,7 +3595,7 @@ mod tests {
         let Ok((_, Json(created))) = members_create(
             State(st.clone()),
             hdr(&a),
-            Json(NewMember { name: name.into() }),
+            Json(NewMember { name: name.into(), username: None, password: None }),
         )
         .await
         else {
@@ -3294,7 +3691,7 @@ mod tests {
         let e = members_create(
             State(st.clone()),
             hdr(&token),
-            Json(NewMember { name: "Smuggled".into() }),
+            Json(NewMember { name: "Smuggled".into(), username: None, password: None }),
         )
         .await
         .err()

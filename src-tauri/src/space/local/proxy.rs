@@ -55,7 +55,7 @@ impl ProxyEntry {
             ProxyKind::Http => "http",
             ProxyKind::Https => "https",
         };
-        let host_port = format!("{}:{}", self.host, self.port);
+        let host_port = format_host_port(&self.host, self.port);
         if self.username.is_empty() && self.password.is_empty() {
             format!("{scheme}://{host_port}")
         } else {
@@ -65,6 +65,17 @@ impl ProxyEntry {
                 percent_encode_userinfo(&self.password)
             )
         }
+    }
+}
+
+/// Formats `host:port`, wrapping bare IPv6 literals in `[...]` so URLs and
+/// `TcpStream::connect` never misread the last hextet as the port.
+pub fn format_host_port(host: &str, port: u16) -> String {
+    let clean = host.trim().trim_start_matches('[').trim_end_matches(']');
+    if clean.contains(':') {
+        format!("[{clean}]:{port}")
+    } else {
+        format!("{clean}:{port}")
     }
 }
 
@@ -386,10 +397,11 @@ async fn probe_inner(entry: &ProxyEntry) -> Result<u128> {
     }
 
     let started = Instant::now();
-    let addr = format!("{}:{}", entry.host, entry.port);
+    let addr = format_host_port(&entry.host, entry.port);
     let mut stream = timeout(STEP_TIMEOUT, TcpStream::connect(&addr))
         .await
         .context("connect timeout")??;
+    let _ = stream.set_nodelay(true);
 
     match entry.kind {
         ProxyKind::Socks5 => {
@@ -497,49 +509,150 @@ pub fn parse_bulk(text: &str, default_kind: ProxyKind) -> Vec<ProxyEntry> {
     out
 }
 
+fn strip_proxy_scheme<'a>(s: &'a str, default_kind: &ProxyKind) -> (ProxyKind, &'a str) {
+    if let Some((scheme, rest)) = s.split_once("://") {
+        if scheme.eq_ignore_ascii_case("socks5")
+            || scheme.eq_ignore_ascii_case("socks5h")
+            || scheme.eq_ignore_ascii_case("socks")
+        {
+            return (ProxyKind::Socks5, rest);
+        }
+        if scheme.eq_ignore_ascii_case("https") {
+            return (ProxyKind::Https, rest);
+        }
+        if scheme.eq_ignore_ascii_case("http") {
+            return (ProxyKind::Http, rest);
+        }
+    }
+    (default_kind.clone(), s)
+}
+
+fn split_endpoint_host_port(hp: &str) -> Option<(String, u16)> {
+    let hp = hp.trim().trim_end_matches('/');
+    if let Some(rest) = hp.strip_prefix('[') {
+        let (v6, after) = rest.split_once(']')?;
+        let port_s = after.strip_prefix(':')?;
+        let port: u16 = port_s.parse().ok().filter(|p| *p > 0)?;
+        if v6.is_empty() {
+            return None;
+        }
+        return Some((v6.to_string(), port));
+    }
+    let (h, port_s) = hp.rsplit_once(':')?;
+    if h.is_empty() || h.contains(':') || h.contains(char::is_whitespace) {
+        return None;
+    }
+    let port: u16 = port_s.parse().ok().filter(|p| *p > 0)?;
+    Some((h.to_string(), port))
+}
+
+fn looks_like_network_host(h: &str) -> bool {
+    let clean = h.trim().trim_start_matches('[').trim_end_matches(']');
+    clean.contains('.')
+        || clean.contains(':')
+        || clean.eq_ignore_ascii_case("localhost")
+        || clean.parse::<std::net::IpAddr>().is_ok()
+}
+
 fn parse_one(line: &str, default_kind: &ProxyKind) -> Option<ProxyEntry> {
     // Optional trailing `# country=US note=foo`.
     let (main, comment) = match line.find('#') {
         Some(i) => (line[..i].trim(), Some(line[i + 1..].trim())),
-        None => (line, None),
+        None => (line.trim(), None),
     };
-    let (kind, rest) = if let Some(r) = main.strip_prefix("socks5://") {
-        (ProxyKind::Socks5, r)
-    } else if let Some(r) = main.strip_prefix("https://") {
-        (ProxyKind::Https, r)
-    } else if let Some(r) = main.strip_prefix("http://") {
-        (ProxyKind::Http, r)
-    } else {
-        (default_kind.clone(), main)
-    };
+    if main.is_empty() {
+        return None;
+    }
+    let (kind, rest) = strip_proxy_scheme(main, default_kind);
+    let rest = rest.trim().trim_end_matches('/');
 
-    // Split at the LAST "@", not the first: a password may contain one, and
-    // the host part never does. Splitting at the first turned
-    // "user:p@ss@host:port" into the host "ss@host:port".
-    let (host_part, user, pass) = if let Some((u, hp)) = rest.rsplit_once('@') {
-        let (un, pw) = u.split_once(':').unwrap_or((u, ""));
-        // A line pasted from a URL, or one the local API was given, carries
-        // its userinfo percent-encoded. Decoded here, so what is stored is
-        // the login itself — the engine is handed an encoded copy again on
-        // the way out, and encoding something already encoded would send
-        // "%252C" to the proxy.
-        (hp.to_string(), percent_decode_userinfo(un), percent_decode_userinfo(pw))
+    // Supports all real-world formats:
+    // 1. user:pass@host:port (including `@` or `:` inside password)
+    // 2. host:port@user:pass (common in residential SOCKS5 panels)
+    // 3. [ipv6]:port[:user:pass]
+    // 4. host:port:user:pass (including `:` inside password)
+    // 5. user:pass:host:port
+    // 6. host:port
+    let (host, port, user, pass) = if rest.contains('@') {
+        let (last_left, last_right) = rest.rsplit_once('@')?;
+        let (first_left, first_right) = rest.split_once('@')?;
+        let right_hp = split_endpoint_host_port(last_right);
+        let left_hp = split_endpoint_host_port(first_left);
+
+        match (right_hp, left_hp) {
+            (Some((rh, rp)), Some((lh, lp))) => {
+                // Disambiguate `1.2.3.4:1080@user:8888` vs `user:8888@1.2.3.4:1080`:
+                // whichever side actually looks like a network host/IP wins; ties go
+                // to standard RFC userinfo@host:port.
+                if !looks_like_network_host(&rh) && looks_like_network_host(&lh) {
+                    let (un, pw) = first_right.split_once(':').unwrap_or((first_right, ""));
+                    (lh, lp, percent_decode_userinfo(un), percent_decode_userinfo(pw))
+                } else {
+                    let (un, pw) = last_left.split_once(':').unwrap_or((last_left, ""));
+                    (rh, rp, percent_decode_userinfo(un), percent_decode_userinfo(pw))
+                }
+            }
+            (Some((rh, rp)), None) => {
+                let (un, pw) = last_left.split_once(':').unwrap_or((last_left, ""));
+                (rh, rp, percent_decode_userinfo(un), percent_decode_userinfo(pw))
+            }
+            (None, Some((lh, lp))) => {
+                let (un, pw) = first_right.split_once(':').unwrap_or((first_right, ""));
+                (lh, lp, percent_decode_userinfo(un), percent_decode_userinfo(pw))
+            }
+            (None, None) => return None,
+        }
+    } else if let Some(v6_rest) = rest.strip_prefix('[') {
+        let (v6_host, after_bracket) = v6_rest.split_once(']')?;
+        let after_colon = after_bracket.strip_prefix(':')?;
+        let mut parts = after_colon.splitn(3, ':');
+        let port: u16 = parts.next()?.parse().ok().filter(|p| *p > 0)?;
+        let user = parts.next().unwrap_or("").to_string();
+        let pass = parts.next().unwrap_or("").to_string();
+        if v6_host.is_empty() || (!user.is_empty() && pass.is_empty() && !after_colon.contains(':')) {
+            return None;
+        }
+        (v6_host.to_string(), port, user, pass)
     } else {
-        // host:port or host:port:user:pass
         let parts: Vec<&str> = rest.split(':').collect();
         match parts.len() {
-            2 => (rest.to_string(), String::new(), String::new()),
-            4 => (
-                format!("{}:{}", parts[0], parts[1]),
-                parts[2].to_string(),
-                parts[3].to_string(),
-            ),
+            2 => {
+                let (h, p) = split_endpoint_host_port(rest)?;
+                (h, p, String::new(), String::new())
+            }
+            4.. => {
+                let p1_port = parts[1].parse::<u16>().ok().filter(|p| *p > 0);
+                let plast_port = parts[parts.len() - 1].parse::<u16>().ok().filter(|p| *p > 0);
+                let first_is_host = looks_like_network_host(parts[0]);
+                let penult_is_host = parts.len() == 4 && looks_like_network_host(parts[2]);
+
+                if let Some(port) = p1_port.filter(|_| first_is_host || !penult_is_host || plast_port.is_none()) {
+                    // host:port:user:pass (preserves any extra `:` inside password)
+                    if parts[0].is_empty() {
+                        return None;
+                    }
+                    (
+                        parts[0].to_string(),
+                        port,
+                        parts[2].to_string(),
+                        parts[3..].join(":"),
+                    )
+                } else if parts.len() == 4 && penult_is_host && plast_port.is_some() {
+                    // user:pass:host:port
+                    (
+                        parts[2].to_string(),
+                        plast_port.unwrap(),
+                        parts[0].to_string(),
+                        parts[1].to_string(),
+                    )
+                } else {
+                    return None;
+                }
+            }
             _ => return None,
         }
     };
 
-    let (host, port_s) = host_part.rsplit_once(':')?;
-    let port: u16 = port_s.parse().ok()?;
     let mut country = String::new();
     let mut notes = String::new();
     // The comment is the name; `key=value` is only for lines older builds wrote.
@@ -556,12 +669,13 @@ fn parse_one(line: &str, default_kind: &ProxyKind) -> Option<ProxyEntry> {
         }
     }
     let name = name_parts.join(" ");
+    let default_label = format_host_port(&host, port);
     Some(ProxyEntry {
         // ID assigned now so pre-save test snapshots key under the kept uuid.
         id: uuid::Uuid::new_v4().to_string(),
-        name: if name.is_empty() { format!("{host}:{port}") } else { name },
+        name: if name.is_empty() { default_label } else { name },
         kind,
-        host: host.to_string(),
+        host,
         port,
         username: user,
         password: pass,
@@ -694,19 +808,41 @@ impl ProxyEndpointKey {
     }
 }
 
-/// Short-lived cache of SOCKS5 UDP relay capability per proxy endpoint.
-/// UDP relay support is a property of the proxy server itself (it does not
-/// rotate per-IP), so caching it across launches cuts 1.7–3s from repeat starts.
+#[derive(Debug, Clone)]
+struct UdpCapEntry {
+    ms: u128,
+    exit_ip: Option<String>,
+}
+
+/// Short-lived cache of SOCKS5 UDP relay capability + STUN-verified exit IP per proxy endpoint.
+/// UDP relay support is a property of the proxy server itself, so caching it across launches
+/// cuts 1.7–3s from repeat starts.
 static UDP_CAP_CACHE: std::sync::OnceLock<
-    std::sync::Mutex<HashMap<ProxyEndpointKey, (std::time::Instant, std::result::Result<u128, String>)>>,
+    std::sync::Mutex<HashMap<ProxyEndpointKey, (std::time::Instant, std::result::Result<UdpCapEntry, String>)>>,
 > = std::sync::OnceLock::new();
 const UDP_OK_TTL: std::time::Duration = std::time::Duration::from_secs(900);
 const UDP_ERR_TTL: std::time::Duration = std::time::Duration::from_secs(1800);
 
 fn udp_cap_cache() -> &'static std::sync::Mutex<
-    HashMap<ProxyEndpointKey, (std::time::Instant, std::result::Result<u128, String>)>,
+    HashMap<ProxyEndpointKey, (std::time::Instant, std::result::Result<UdpCapEntry, String>)>,
 > {
     UDP_CAP_CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+/// STUN-verified UDP exit IP if recently observed for this SOCKS5 proxy.
+pub fn cached_udp_ip(entry: &ProxyEntry) -> Option<String> {
+    if !matches!(entry.kind, ProxyKind::Socks5) {
+        return None;
+    }
+    let key = ProxyEndpointKey::of(entry);
+    if let Ok(g) = udp_cap_cache().lock() {
+        if let Some((at, Ok(cap))) = g.get(&key) {
+            if at.elapsed() < UDP_OK_TTL {
+                return cap.exit_ip.clone();
+            }
+        }
+    }
+    None
 }
 
 /// Cached UDP relay check if fresh (used to skip unnecessary work before launch).
@@ -746,7 +882,7 @@ pub async fn probe_udp_for_launch(entry: &ProxyEntry) -> Result<u128> {
             let ttl = if res.is_ok() { UDP_OK_TTL } else { UDP_ERR_TTL };
             if at.elapsed() < ttl {
                 return match res {
-                    Ok(ms) => Ok(*ms),
+                    Ok(cap) => Ok(cap.ms),
                     Err(msg) => Err(anyhow::anyhow!("{msg}")),
                 };
             }
@@ -755,8 +891,9 @@ pub async fn probe_udp_for_launch(entry: &ProxyEntry) -> Result<u128> {
     if !entry.id.is_empty() {
         if let Some(snap) = latest_test(&entry.id) {
             if let Some(ms) = snap.udp_ms {
+                let exit_ip = (!snap.ip.is_empty()).then(|| snap.ip.clone());
                 if let Ok(mut g) = udp_cap_cache().lock() {
-                    g.insert(key, (std::time::Instant::now(), Ok(ms)));
+                    g.insert(key, (std::time::Instant::now(), Ok(UdpCapEntry { ms, exit_ip })));
                 }
                 return Ok(ms);
             }
@@ -786,7 +923,10 @@ pub async fn probe_udp(entry: &ProxyEntry) -> Result<u128> {
         .map_err(|_| anyhow::anyhow!("the proxy did not finish the UDP exchange in time"))?;
     if let Ok(mut g) = udp_cap_cache().lock() {
         let entry_val = match &res {
-            Ok(ms) => Ok(*ms),
+            Ok((ms, exit_ip)) => Ok(UdpCapEntry {
+                ms: *ms,
+                exit_ip: exit_ip.clone(),
+            }),
             Err(e) => Err(e.to_string()),
         };
         g.insert(ProxyEndpointKey::of(entry), (std::time::Instant::now(), entry_val));
@@ -794,10 +934,102 @@ pub async fn probe_udp(entry: &ProxyEntry) -> Result<u128> {
             g.retain(|_, (at, r)| at.elapsed() < if r.is_ok() { UDP_OK_TTL } else { UDP_ERR_TTL });
         }
     }
-    res
+    res.map(|(ms, _)| ms)
 }
 
-async fn probe_udp_inner(entry: &ProxyEntry) -> Result<u128> {
+/// Unwraps an RFC 1928 §7 SOCKS5 UDP datagram and validates the inner RFC 5389 STUN
+/// Binding Success Response (`0x0101`, magic `0x2112A442`, matching `txid`), extracting
+/// `XOR-MAPPED-ADDRESS` (`0x0020`) or `MAPPED-ADDRESS` (`0x0001`) if present.
+fn parse_socks5_stun_response(pkt: &[u8], expected_txid: &[u8; 12]) -> Result<Option<std::net::IpAddr>> {
+    if pkt.len() < 30 {
+        anyhow::bail!("UDP reply too short ({} bytes)", pkt.len());
+    }
+    if pkt[0] != 0 || pkt[1] != 0 || pkt[2] != 0 {
+        anyhow::bail!("invalid SOCKS5 UDP header (non-zero RSV/FRAG)");
+    }
+    let socks_hdr_len = match pkt[3] {
+        0x01 => 4 + 4 + 2,
+        0x04 => 4 + 16 + 2,
+        0x03 => {
+            let dlen = *pkt.get(4).context("truncated SOCKS5 domain UDP header")? as usize;
+            4 + 1 + dlen + 2
+        }
+        other => anyhow::bail!("unsupported SOCKS5 UDP ATYP {other:#x}"),
+    };
+    if pkt.len() < socks_hdr_len + 20 {
+        anyhow::bail!("STUN payload truncated inside SOCKS5 UDP packet");
+    }
+    let stun = &pkt[socks_hdr_len..];
+    let msg_type = u16::from_be_bytes([stun[0], stun[1]]);
+    let msg_len = u16::from_be_bytes([stun[2], stun[3]]) as usize;
+    if msg_type != 0x0101 {
+        anyhow::bail!("unexpected STUN message type {msg_type:#06x}");
+    }
+    if &stun[4..8] != &[0x21, 0x12, 0xA4, 0x42] {
+        anyhow::bail!("invalid STUN magic cookie");
+    }
+    if &stun[8..20] != expected_txid {
+        anyhow::bail!("STUN transaction ID mismatch");
+    }
+
+    let attr_end = (20 + msg_len).min(stun.len());
+    let mut pos = 20usize;
+    let mut mapped_ip: Option<std::net::IpAddr> = None;
+
+    while pos + 4 <= attr_end {
+        let attr_type = u16::from_be_bytes([stun[pos], stun[pos + 1]]);
+        let attr_len = u16::from_be_bytes([stun[pos + 2], stun[pos + 3]]) as usize;
+        pos += 4;
+        if pos + attr_len > attr_end {
+            break;
+        }
+        let val = &stun[pos..pos + attr_len];
+        // XOR-MAPPED-ADDRESS (0x0020) — preferred over MAPPED-ADDRESS (0x0001)
+        if attr_type == 0x0020 && val.len() >= 8 {
+            match val[1] {
+                0x01 => {
+                    let ip = std::net::Ipv4Addr::new(
+                        val[4] ^ 0x21,
+                        val[5] ^ 0x12,
+                        val[6] ^ 0xA4,
+                        val[7] ^ 0x42,
+                    );
+                    return Ok(Some(std::net::IpAddr::V4(ip)));
+                }
+                0x02 if val.len() >= 20 => {
+                    let mut mask = [0u8; 16];
+                    mask[..4].copy_from_slice(&[0x21, 0x12, 0xA4, 0x42]);
+                    mask[4..16].copy_from_slice(expected_txid);
+                    let mut oct = [0u8; 16];
+                    for i in 0..16 {
+                        oct[i] = val[4 + i] ^ mask[i];
+                    }
+                    return Ok(Some(std::net::IpAddr::V6(std::net::Ipv6Addr::from(oct))));
+                }
+                _ => {}
+            }
+        } else if attr_type == 0x0001 && mapped_ip.is_none() && val.len() >= 8 {
+            match val[1] {
+                0x01 => {
+                    let ip = std::net::Ipv4Addr::new(val[4], val[5], val[6], val[7]);
+                    mapped_ip = Some(std::net::IpAddr::V4(ip));
+                }
+                0x02 if val.len() >= 20 => {
+                    let mut oct = [0u8; 16];
+                    oct.copy_from_slice(&val[4..20]);
+                    mapped_ip = Some(std::net::IpAddr::V6(std::net::Ipv6Addr::from(oct)));
+                }
+                _ => {}
+            }
+        }
+        // Attributes are padded to 4-byte boundaries in RFC 5389.
+        pos += (attr_len + 3) & !3;
+    }
+
+    Ok(mapped_ip)
+}
+
+async fn probe_udp_inner(entry: &ProxyEntry) -> Result<(u128, Option<String>)> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpStream, UdpSocket};
     use tokio::time::{timeout, Duration, Instant};
@@ -808,10 +1040,11 @@ async fn probe_udp_inner(entry: &ProxyEntry) -> Result<u128> {
     let started = Instant::now();
     let mut tcp = timeout(
         STEP_TIMEOUT,
-        TcpStream::connect(format!("{}:{}", entry.host, entry.port)),
+        TcpStream::connect(format_host_port(&entry.host, entry.port)),
     )
     .await
     .context("connect timeout")??;
+    let _ = tcp.set_nodelay(true);
 
     socks5_handshake(&mut tcp, entry).await?;
 
@@ -825,19 +1058,18 @@ async fn probe_udp_inner(entry: &ProxyEntry) -> Result<u128> {
     if hdr[1] != 0x00 {
         anyhow::bail!("the proxy refused UDP: {}", socks5_reply_text(hdr[1]));
     }
-    // BND.ADDR says where to send, and a relay is free to answer it in any of
-    // three forms. Only the public ones are worth believing: a proxy that
-    // names 0.0.0.0, its own loopback or a LAN address is describing where it
-    // listens on its own side of the world, not an address reachable from
-    // here. Sending there went nowhere, the probe then sat out its wait, and
-    // the proxy was reported as having no UDP relay. The control connection's
-    // own peer is the one address we know we can reach it at.
+
     let peer = tcp.peer_addr()?;
     let reachable = |ip: std::net::IpAddr| match ip {
         std::net::IpAddr::V4(v4) => {
             !(v4.is_unspecified() || v4.is_loopback() || v4.is_private() || v4.is_link_local())
         }
-        std::net::IpAddr::V6(v6) => !(v6.is_unspecified() || v6.is_loopback()),
+        std::net::IpAddr::V6(v6) => {
+            let seg0 = v6.segments()[0];
+            let unique_local = (seg0 & 0xfe00) == 0xfc00;
+            let link_local = (seg0 & 0xffc0) == 0xfe80;
+            !(v6.is_unspecified() || v6.is_loopback() || unique_local || link_local)
+        }
     };
     async fn read_port(tcp: &mut TcpStream) -> Result<u16> {
         use tokio::io::AsyncReadExt;
@@ -877,12 +1109,18 @@ async fn probe_udp_inner(entry: &ProxyEntry) -> Result<u128> {
                 .context("the UDP_ASSOCIATE reply stopped half-way")??;
             let port = read_port(&mut tcp).await?;
             let name = String::from_utf8_lossy(&name).to_string();
-            // Resolve what it named; if that leads nowhere, the peer.
             let resolved = timeout(STEP_TIMEOUT, tokio::net::lookup_host((name.as_str(), port)))
                 .await
                 .ok()
                 .and_then(|r| r.ok())
-                .and_then(|mut it| it.find(|a| reachable(a.ip())));
+                .and_then(|it| {
+                    let vec: Vec<SocketAddr> = it.collect();
+                    let same_fam = |a: &SocketAddr| a.is_ipv4() == peer.is_ipv4();
+                    vec.iter()
+                        .copied()
+                        .find(|a| same_fam(a) && reachable(a.ip()))
+                        .or_else(|| vec.into_iter().find(|a| reachable(a.ip())))
+                });
             resolved.unwrap_or_else(|| SocketAddr::new(peer.ip(), port))
         }
         other => anyhow::bail!("the proxy answered UDP_ASSOCIATE with address type {other:#x}"),
@@ -893,57 +1131,54 @@ async fn probe_udp_inner(entry: &ProxyEntry) -> Result<u128> {
         .await
         .context("could not resolve a STUN server to probe UDP with")?;
 
-    // Not connect(): a connected UDP socket accepts datagrams only from the
-    // exact address it was pointed at, and a relay is free to answer from
-    // another one — RFC 1928 names BND.ADDR as where to SEND, not as where
-    // replies come from. Behind a VPN that rewrites source addresses this is
-    // the difference between a working relay and a silent timeout.
-    let udp = UdpSocket::bind("0.0.0.0:0").await?;
+    let local_bind = if bind_addr.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" };
+    let udp = UdpSocket::bind(local_bind).await?;
+    let mut txid = [0u8; 12];
+    txid.copy_from_slice(&uuid::Uuid::new_v4().as_bytes()[..12]);
+
     let mut pkt: Vec<u8> = Vec::with_capacity(32);
     // SOCKS5 UDP header: RSV(2)=0, FRAG=0, ATYP=IPv4, DST=<stun>, PORT.
     pkt.extend_from_slice(&[0, 0, 0, 0x01]);
     pkt.extend_from_slice(&stun_ip.octets());
     pkt.extend_from_slice(&stun_port.to_be_bytes());
-    // STUN Binding Request (RFC 5389): type=0x0001, magic 0x2112A442, 12B txid.
-    let mut stun = vec![0x00u8, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42];
-    stun.extend_from_slice(&uuid::Uuid::new_v4().as_bytes()[..12]);
-    pkt.extend_from_slice(&stun);
+    // STUN Binding Request (RFC 5389): type=0x0001, len=0, magic 0x2112A442, 12B txid.
+    pkt.extend_from_slice(&[0x00, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42]);
+    pkt.extend_from_slice(&txid);
+
     udp.send_to(&pkt, bind_addr)
         .await
         .with_context(|| format!("could not send UDP to the relay at {bind_addr}"))?;
 
-    // A relay bound to this socket's source port answers only this socket, so
-    // whatever arrives here is ours; the source is logged rather than trusted.
-    //
-    // Waited six seconds once. A relay that works answers in well under one,
-    // so all that bought was six seconds of nothing on every proxy without
-    // UDP — and an operator testing a list of them paid it per proxy. Now the
-    // wait is short and a second datagram covers the one thing the long wait
-    // was really protecting against: a single lost packet.
     let mut buf = vec![0u8; 1500];
     let first = timeout(Duration::from_millis(700), udp.recv_from(&mut buf)).await;
     let (n, from) = match first {
         Ok(r) => r?,
         Err(_) => {
             udp.send_to(&pkt, bind_addr).await?;
-            timeout(Duration::from_millis(1000), udp.recv_from(&mut buf))
-                .await
-                .context(
-                    "no UDP came back. Either the proxy does not relay UDP, or this \
-                     machine cannot send UDP out — a VPN or a firewall that passes \
-                     TCP and drops UDP looks exactly like a proxy without it",
-                )??
+            match timeout(Duration::from_millis(1000), udp.recv_from(&mut buf)).await {
+                Ok(r) => r?,
+                Err(_) => {
+                    if !can_send_udp_directly().await {
+                        anyhow::bail!(
+                            "no UDP came back — this machine cannot send UDP out \
+                             (blocked by a local VPN or firewall)"
+                        );
+                    }
+                    anyhow::bail!(
+                        "no UDP came back — the SOCKS5 proxy accepted UDP_ASSOCIATE \
+                         but did not relay UDP packets (TCP-only gateway)"
+                    );
+                }
+            }
         }
     };
     if from != bind_addr {
         eprintln!("[launcher] UDP relay answered from {from}, associated at {bind_addr}");
     }
-    if n < 20 {
-        anyhow::bail!("UDP reply too short ({n} bytes)");
-    }
-    // RFC 1928: dropping TCP control tears down the relay; keep it alive.
+    let exit_ip = parse_socks5_stun_response(&buf[..n], &txid)?.map(|ip| ip.to_string());
+    // RFC 1928: dropping TCP control tears down the relay; keep it alive until reply verified.
     drop(tcp);
-    Ok(started.elapsed().as_millis())
+    Ok((started.elapsed().as_millis(), exit_ip))
 }
 
 // ---- Geo lookup ----
@@ -1125,12 +1360,38 @@ pub async fn geo_check(entry: &ProxyEntry, provider_override: Option<String>) ->
 
 /// Every provider we know, chosen provider first. ip-api is plain HTTP on the
 /// free tier, and a proxy that refuses port 80 or rewrites HTTP fails on it
-/// alone — the other two are HTTPS, so the chain gets an answer anyway.
+/// alone — the other three are HTTPS, so the chain gets an answer anyway.
 fn provider_chain(chosen: &str) -> Vec<String> {
-    let all = ["ip-api.com", "ipwho.is", "ipapi.co"];
+    let all = ["ip-api.com", "ipwho.is", "ipinfo.io", "ipapi.co"];
     let mut out = vec![chosen.to_string()];
     out.extend(all.iter().filter(|p| **p != chosen).map(|p| p.to_string()));
     out
+}
+
+/// Cached `reqwest::Client` per local proxy tunnel URL so GeoIP checks reuse
+/// TLS root stores and pre-authenticated warm SOCKS5 connections instead of
+/// rebuilding TLS roots from scratch on every provider call.
+fn tunnel_geo_client(proxy_url: &str) -> Result<reqwest::Client> {
+    static MAP: std::sync::OnceLock<std::sync::Mutex<HashMap<String, reqwest::Client>>> =
+        std::sync::OnceLock::new();
+    let mut g = MAP
+        .get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(existing) = g.get(proxy_url) {
+        return Ok(existing.clone());
+    }
+    let proxy = reqwest::Proxy::all(proxy_url).context("bad proxy URL")?;
+    let client = reqwest::Client::builder()
+        .timeout(STEP_TIMEOUT)
+        .connect_timeout(std::time::Duration::from_secs(3))
+        .proxy(proxy)
+        .build()?;
+    if g.len() > 256 {
+        g.clear();
+    }
+    g.insert(proxy_url.to_string(), client.clone());
+    Ok(client)
 }
 
 /// Probe geo through `entry` if Some, else direct. Tries the chosen provider,
@@ -1208,33 +1469,32 @@ async fn geo_check_one(entry: Option<&ProxyEntry>, provider: &str) -> Result<Geo
         "ip-api.com" => "http://ip-api.com/json/?fields=status,message,query,country,countryCode,regionName,city,isp,timezone,lat,lon",
         "ipapi.co" => "https://ipapi.co/json/",
         "ipwho.is" => "https://ipwho.is/",
+        "ipinfo.io" => "https://ipinfo.io/json",
         _ => "http://ip-api.com/json/?fields=status,message,query,country,countryCode,regionName,city,isp,timezone,lat,lon",
     };
 
     let body: serde_json::Value = if let Some(entry) = entry {
-        let scheme = match entry.kind {
-            ProxyKind::Socks5 => "socks5h", // DNS via proxy
-            ProxyKind::Http => "http",
-            ProxyKind::Https => "https",
+        let proxy_url = match crate::proxy_tunnel::ensure_tunnel(entry).await {
+            Ok(local_http_url) => local_http_url,
+            Err(_) => {
+                let scheme = match entry.kind {
+                    ProxyKind::Socks5 => "socks5h",
+                    ProxyKind::Http => "http",
+                    ProxyKind::Https => "https",
+                };
+                let hp = format_host_port(&entry.host, entry.port);
+                if entry.username.is_empty() && entry.password.is_empty() {
+                    format!("{scheme}://{hp}")
+                } else {
+                    format!(
+                        "{scheme}://{}:{}@{hp}",
+                        percent_encode_userinfo(&entry.username),
+                        percent_encode_userinfo(&entry.password)
+                    )
+                }
+            }
         };
-        let proxy_url = if entry.username.is_empty() && entry.password.is_empty() {
-            format!("{scheme}://{}:{}", entry.host, entry.port)
-        } else {
-            format!(
-                "{scheme}://{}:{}@{}:{}",
-                percent_encode_userinfo(&entry.username),
-                percent_encode_userinfo(&entry.password),
-                entry.host,
-                entry.port
-            )
-        };
-        let proxy = reqwest::Proxy::all(&proxy_url).context("bad proxy URL")?;
-        let client = reqwest::Client::builder()
-            .timeout(STEP_TIMEOUT)
-            .connect_timeout(std::time::Duration::from_secs(3))
-            .proxy(proxy)
-            .build()?;
-        client.get(url).send().await?.json().await?
+        tunnel_geo_client(&proxy_url)?.get(url).send().await?.json().await?
     } else {
         direct_geo_client()?.get(url).send().await?.json().await?
     };
@@ -1249,11 +1509,13 @@ async fn geo_check_one(entry: Option<&ProxyEntry>, provider: &str) -> Result<Geo
     // success that gave no fields, it fell through as "no location" and the
     // chain stopped trying — the profile then launched on the host's clock.
     if body.get("error").and_then(|v| v.as_bool()) == Some(true)
+        || body.get("error").is_some_and(|v| v.is_object())
         || body.get("success").and_then(|v| v.as_bool()) == Some(false)
     {
         let why = body
             .get("reason")
             .or_else(|| body.get("message"))
+            .or_else(|| body.get("error").and_then(|e| e.get("message")))
             .and_then(|v| v.as_str())
             .unwrap_or("refused");
         anyhow::bail!("{provider}: {why}");
@@ -1301,6 +1563,26 @@ async fn geo_check_one(entry: Option<&ProxyEntry>, provider: &str) -> Result<Geo
             longitude: f(&body, "longitude"),
             provider: provider.to_string(),
         },
+        "ipinfo.io" => {
+            let loc = s(&body, "loc");
+            let (lat, lon) = loc
+                .split_once(',')
+                .map(|(a, b)| (a.trim().parse::<f64>().unwrap_or(0.0), b.trim().parse::<f64>().unwrap_or(0.0)))
+                .unwrap_or((0.0, 0.0));
+            let cc = s(&body, "country");
+            GeoInfo {
+                ip: s(&body, "ip"),
+                country: cc.clone(),
+                country_code: cc,
+                region: s(&body, "region"),
+                city: s(&body, "city"),
+                isp: s(&body, "org"),
+                timezone: s(&body, "timezone"),
+                latitude: lat,
+                longitude: lon,
+                provider: provider.to_string(),
+            }
+        }
         _ => GeoInfo {
             ip: s(&body, "query"),
             country: s(&body, "country"),
@@ -1588,9 +1870,18 @@ pub(in crate::space) async fn measure(entry: &ProxyEntry) -> TestSnapshot {
             g.region.clone(), g.city.clone(), g.isp.clone(),
             g.timezone.clone(), g.latitude, g.longitude, g.provider.clone(),
         ),
-        Err(_) => (String::new(), String::new(), String::new(),
-                   String::new(), String::new(), String::new(),
-                   String::new(), 0.0, 0.0, String::new()),
+        Err(_) => (
+            cached_udp_ip(entry).unwrap_or_default(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            0.0,
+            0.0,
+            String::new(),
+        ),
     };
 
     TestSnapshot {
@@ -1867,5 +2158,82 @@ mod tests {
         e.port = addr.port();
         let err = probe(&e).await.expect_err("a refused CONNECT is a failure");
         assert!(err.to_string().contains("ruleset"), "says why: {err}");
+    }
+
+    #[test]
+    fn universal_socks5_formats_parse_cleanly() {
+        // 1) socks5h:// and socks:// and uppercase SOCKS5://
+        for raw in [
+            "socks5h://alice:sec%40ret@gate.example.com:1080",
+            "socks://alice:sec@ret@gate.example.com:1080",
+            "SOCKS5://alice:sec@ret@gate.example.com:1080/",
+        ] {
+            let p = parse_one(raw, &ProxyKind::Http).expect(raw);
+            assert_eq!(p.kind, ProxyKind::Socks5);
+            assert_eq!(p.host, "gate.example.com");
+            assert_eq!(p.port, 1080);
+            assert_eq!(p.username, "alice");
+            assert_eq!(p.password, "sec@ret");
+        }
+
+        // 2) host:port@user:pass (including numeric password)
+        let hp_at = parse_one("103.10.20.30:1080@vipuser:8888", &ProxyKind::Socks5).unwrap();
+        assert_eq!(hp_at.host, "103.10.20.30");
+        assert_eq!(hp_at.port, 1080);
+        assert_eq!(hp_at.username, "vipuser");
+        assert_eq!(hp_at.password, "8888");
+
+        // 3) user:pass:host:port
+        let up_hp = parse_one("vipuser:my_secret:gate.example.com:9050", &ProxyKind::Socks5).unwrap();
+        assert_eq!(up_hp.host, "gate.example.com");
+        assert_eq!(up_hp.port, 9050);
+        assert_eq!(up_hp.username, "vipuser");
+        assert_eq!(up_hp.password, "my_secret");
+
+        // 4) host:port:user:pass_with_colons
+        let colon_pw = parse_one("103.10.20.30:1080:alice:pw:part2:part3", &ProxyKind::Socks5).unwrap();
+        assert_eq!(colon_pw.host, "103.10.20.30");
+        assert_eq!(colon_pw.port, 1080);
+        assert_eq!(colon_pw.username, "alice");
+        assert_eq!(colon_pw.password, "pw:part2:part3");
+
+        // 5) IPv6 bracketed endpoints
+        let v6 = parse_one("socks5://u:p@[2001:db8::1]:1080", &ProxyKind::Http).unwrap();
+        assert_eq!(v6.kind, ProxyKind::Socks5);
+        assert_eq!(v6.host, "2001:db8::1");
+        assert_eq!(v6.port, 1080);
+        assert_eq!(v6.to_proxy_server_arg(), "socks5://u:p@[2001:db8::1]:1080");
+    }
+
+    #[test]
+    fn stun_xor_mapped_address_is_verified_and_extracted() {
+        let txid = [1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+        // SOCKS5 IPv4 UDP header (10B) + STUN Binding Success (20B) + XOR-MAPPED-ADDRESS IPv4 203.0.113.45 (12B)
+        let mut pkt = vec![0, 0, 0, 0x01, 198, 51, 100, 1, 0x4b, 0x66];
+        // STUN: type=0x0101, len=12, magic=0x2112A442, txid
+        pkt.extend_from_slice(&[0x01, 0x01, 0x00, 0x0c, 0x21, 0x12, 0xA4, 0x42]);
+        pkt.extend_from_slice(&txid);
+        // Attr 0x0020 (XOR-MAPPED-ADDRESS), len=8, reserved=0, family=0x01, xport=0, xip=203.0.113.45 ^ magic
+        pkt.extend_from_slice(&[
+            0x00,
+            0x20,
+            0x00,
+            0x08,
+            0x00,
+            0x01,
+            0x00,
+            0x00,
+            203 ^ 0x21,
+            0 ^ 0x12,
+            113 ^ 0xA4,
+            45 ^ 0x42,
+        ]);
+
+        let ip = parse_socks5_stun_response(&pkt, &txid).unwrap().unwrap();
+        assert_eq!(ip.to_string(), "203.0.113.45");
+
+        let mut wrong_txid = txid;
+        wrong_txid[0] ^= 0xff;
+        assert!(parse_socks5_stun_response(&pkt, &wrong_txid).is_err());
     }
 }

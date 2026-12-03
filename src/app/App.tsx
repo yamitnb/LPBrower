@@ -5,6 +5,7 @@ import { cn } from "@proxyshard/shardx-ui-kit";
 // from the first render. The app's keys come from them too.
 import { useAppKeys } from "../features/commands";
 import { Sidebar } from "../widgets/Sidebar/Sidebar";
+import { AccountGate } from "../widgets/AccountGate";
 import { FirstRunGate } from "../widgets/FirstRunGate/FirstRunGate";
 import { EngineUpdateBanner } from "../widgets/FirstRunGate/EngineUpdateBanner";
 import { ToastHost } from "../widgets/ToastHost/ToastHost";
@@ -27,10 +28,12 @@ import { useNav } from "../shared/model/navigation";
 import { useWhatsNew } from "../shared/model/whatsNew";
 import { useT } from "../shared/i18n";
 import type { Section } from "../shared/types";
-import { useThemeBridge } from "../shared/model/theme";
-import { reloadFolders, useProfile } from "../entities/profile";
+import { setThemeFromCommand, useThemeBridge } from "../shared/model/theme";
+import { hydrateRemoteViews, reloadFolders, useProfile } from "../entities/profile";
+import { useAccount } from "../entities/account";
+import { settingsGet, useAdblock } from "../entities/settings";
 import { useTags } from "../entities/tag";
-import { useInTeam, wireAccess } from "../entities/space";
+import { useInTeam, useSpace, wireAccess } from "../entities/space";
 import { useSync } from "../entities/sync";
 import { useExtensionUpdates, watchExtensionUpdates } from "../entities/extension";
 import { watchConflictCopies } from "../features/profile-sync";
@@ -72,6 +75,7 @@ const loadSettings = () => import("../pages/settings");
 const loadWhatsNew = () => import("../widgets/WhatsNewDialog");
 const loadAutomation = () => import("../pages/automation");
 const loadTeam = () => import("../pages/team");
+const loadUsers = () => import("../pages/users");
 const ProxiesPage = lazy(() => loadProxies().then((m) => ({ default: m.ProxiesPage })));
 const ProxyShardPage = lazy(() => loadProxyShard().then((m) => ({ default: m.ProxyShardPage })));
 const FingerprintsPage = lazy(() => loadFingerprints().then((m) => ({ default: m.FingerprintsPage })));
@@ -82,6 +86,7 @@ const SettingsPage = lazy(() => loadSettings().then((m) => ({ default: m.Setting
 const WhatsNewDialog = lazy(() => loadWhatsNew().then((m) => ({ default: m.WhatsNewDialog })));
 const AutomationPage = lazy(() => loadAutomation().then((m) => ({ default: m.AutomationPage })));
 const TeamPage = lazy(() => loadTeam().then((m) => ({ default: m.TeamPage })));
+const UsersPage = lazy(() => loadUsers().then((m) => ({ default: m.UsersPage })));
 const WARM: Partial<Record<string, () => Promise<unknown>>> = {
   proxies: loadProxies,
   proxyshard: loadProxyShard,
@@ -92,6 +97,7 @@ const WARM: Partial<Record<string, () => Promise<unknown>>> = {
   settings: loadSettings,
   "whats-new": loadWhatsNew,
   automation: loadAutomation,
+  users: loadUsers,
   // The space switcher's menu opens the Team page.
   space: loadTeam,
 };
@@ -111,6 +117,7 @@ const LOADING: Partial<Record<Section, { title: (t: ReturnType<typeof useT>) => 
   settings: { title: (t) => t("settings.title"), look: "form" },
   automation: { title: (t) => t("automation.title"), look: "cards" },
   team: { title: (t) => t("team.pageTitle"), look: "rows" },
+  users: { title: (t) => t("users.pageTitle"), look: "rows" },
 };
 
 function SectionLoading({ section }: { section: Section }) {
@@ -253,7 +260,9 @@ export function App() {
       <HelperWatcher />
       <WhatsNewGate />
       <FirstRunGate>
-        <Shell />
+        <AccountGate>
+          <Shell />
+        </AccountGate>
       </FirstRunGate>
     </>
   );
@@ -282,10 +291,46 @@ function Shell() {
   // status and reloads live here rather than on the Profiles page.
   const reloadProfiles = useProfile((s) => s.reload);
   const startProcessPolling = useProfile((s) => s.startProcessPolling);
+  const workspaceKey = useAccount((s) => s.state?.session?.workspace_key);
   // Real child-process status: anchors the uptime clock, refreshes totals.
   useEffect(() => startProcessPolling(), [startProcessPolling]);
-  // Personal sync, for the profile menus and the palette; it follows "sync-changed".
-  useEffect(() => { void useSync.getState().load().catch(() => {}); }, []);
+  // Hydrate all account-isolated stores when signing in or switching accounts.
+  useEffect(() => {
+    void useSpace.getState().load().catch(() => {});
+    void useSync.getState().load().catch(() => {});
+    void useProfile.getState().reload().then(forgetDeletedProfileTags);
+    void useTags.getState().reload();
+    void reloadFolders();
+    void useExtensionUpdates.getState().load();
+    if (workspaceKey) {
+      void settingsGet().then((s) => {
+        useAdblock.setState({ on: s.adblock_enabled === true });
+        if (s.theme === "light" || s.theme === "dark" || s.theme === "system") {
+          setThemeFromCommand(s.theme);
+        }
+      }).catch(() => {});
+    }
+  }, [workspaceKey]);
+  // Live portable preferences synced from another device.
+  useEffect(() => {
+    let disposed = false;
+    let un: (() => void) | undefined;
+    void listen<{ views?: unknown; theme?: string; adblock_enabled?: boolean }>("prefs-synced", (e) => {
+      const p = e.payload;
+      if (!p) return;
+      if (p.views) hydrateRemoteViews(p.views);
+      if (p.theme === "light" || p.theme === "dark" || p.theme === "system") {
+        setThemeFromCommand(p.theme);
+      }
+      if (typeof p.adblock_enabled === "boolean") {
+        useAdblock.setState({ on: p.adblock_enabled });
+      }
+    }).then((fn) => {
+      if (disposed) fn();
+      else un = fn;
+    }).catch(() => {});
+    return () => { disposed = true; un?.(); };
+  }, []);
   // A sync's conflict copy says so once, with a way to it.
   useEffect(() => watchConflictCopies(), []);
   // What became of a team profile's session as it closed: saved, kept, or not kept.
@@ -324,9 +369,13 @@ function Shell() {
   const team = useInTeam();
   const teamTrash = useTeamTrashShown();
   const trashRead = useTeamTrash((s) => s.status !== "idle" && s.status !== "loading");
+  const isAdmin = useAccount((s) => s.state?.session?.admin === true);
   useEffect(() => {
     if (team && section === "trash" && !teamTrash && trashRead) void useNav.getState().setSection("profiles");
   }, [team, section, teamTrash, trashRead]);
+  useEffect(() => {
+    if (section === "users" && !isAdmin) void useNav.getState().setSection("profiles");
+  }, [section, isAdmin]);
   useAppKeys();
   // Quit (tray, Cmd+Q) asks about unsaved changes, then names the team and synced profiles it closes.
   useQuitGuard(confirmOpenSessions);
@@ -365,6 +414,7 @@ function Shell() {
         {section === "trash" && <LazyPage section="trash"><TrashPage /></LazyPage>}
         {section === "settings" && <LazyPage section="settings"><SettingsPage /></LazyPage>}
         {section === "team" && <LazyPage section="team"><TeamPage /></LazyPage>}
+        {section === "users" && isAdmin && <LazyPage section="users"><UsersPage /></LazyPage>}
       </main>
       <ToastHost />
       <ConfirmHost />

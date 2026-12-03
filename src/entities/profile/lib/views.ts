@@ -5,6 +5,7 @@ import { emptyFilters, isProxyFilter, proxyIdOf, type ProfileFilters, type Profi
 import { PROFILE_COLUMNS, readProfileColumns, type ProfileColumns } from "./columns";
 import { defaultSet, sameSet } from "../../../shared/lib/tableColumns";
 import { onSpaceChange, spaceKey } from "../../space";
+import { accountGetViews, accountSyncViews } from "../../account";
 
 /// Views: named copies of the Profiles list's query. Kept by the app on this
 /// computer (owner decision, Phase 4: frontend only), in the shape the backend
@@ -112,26 +113,50 @@ function readQuery(raw: unknown): ViewQuery {
   return out;
 }
 
+/** Parse a `{ version, views }` payload; returns `null` when missing or other-version. */
+function parseRawViews(raw: unknown): ProfileView[] | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as { version?: unknown; views?: unknown };
+  if (obj.version !== VERSION || !Array.isArray(obj.views)) return null;
+  const out: ProfileView[] = [];
+  for (const v of obj.views as Record<string, unknown>[]) {
+    if (!v || typeof v.id !== "string" || typeof v.name !== "string" || !v.name.trim()) continue;
+    if (out.some((x) => x.id === v.id)) continue;
+    out.push({ id: v.id, name: v.name, pinned: v.pinned !== false, builtin: false, query: readQuery(v.query) });
+  }
+  return out;
+}
+
 /** The saved custom Views; a missing, broken or other-version value means none. */
 function load(): ProfileView[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(spaceKey(KEY)) ?? "null") as { version?: unknown; views?: unknown } | null;
-    if (!raw || raw.version !== VERSION || !Array.isArray(raw.views)) return [];
-    const out: ProfileView[] = [];
-    for (const v of raw.views as Record<string, unknown>[]) {
-      if (!v || typeof v.id !== "string" || typeof v.name !== "string" || !v.name.trim()) continue;
-      if (out.some((x) => x.id === v.id)) continue;
-      out.push({ id: v.id, name: v.name, pinned: v.pinned !== false, builtin: false, query: readQuery(v.query) });
-    }
-    return out;
+    const raw = JSON.parse(localStorage.getItem(spaceKey(KEY)) ?? "null") as unknown;
+    return parseRawViews(raw) ?? [];
   } catch {
     return [];
   }
 }
 
-function save(views: ProfileView[]) {
+function writeLocal(views: ProfileView[]) {
   const saved = views.map(({ id, name, pinned, query: q }) => ({ id, name, pinned, query: q }));
-  try { localStorage.setItem(spaceKey(KEY), JSON.stringify({ version: VERSION, views: saved })); } catch { /* private mode */ }
+  const payload = { version: VERSION, views: saved };
+  try { localStorage.setItem(spaceKey(KEY), JSON.stringify(payload)); } catch { /* private mode */ }
+  return payload;
+}
+
+function save(views: ProfileView[]) {
+  const payload = writeLocal(views);
+  if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+    void accountSyncViews(payload).catch(() => {});
+  }
+}
+
+/** Hydrate Views pulled from cloud sync into localStorage and store without echoing back. */
+export function hydrateRemoteViews(raw: unknown): void {
+  const parsed = parseRawViews(raw);
+  if (!parsed) return;
+  writeLocal(parsed);
+  useViews.setState({ views: parsed });
 }
 
 // ---- The store -----------------------------------------------------------------
@@ -202,8 +227,18 @@ export const useViews = create<ViewStore>((set, get) => {
   };
 });
 
-// Another space shows its own Views.
-onSpaceChange(() => useViews.setState({ views: load() }));
+// Another space or account shows its own Views; pull from workspace cloud cache if localStorage is empty.
+onSpaceChange(() => {
+  const local = load();
+  useViews.setState({ views: local });
+  if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+    let hasKey = false;
+    try { hasKey = localStorage.getItem(spaceKey(KEY)) !== null; } catch { /* ignore */ }
+    if (!hasKey) {
+      void accountGetViews().then((v) => { if (v) hydrateRemoteViews(v); }).catch(() => {});
+    }
+  }
+});
 
 /** Built-ins, then custom Views. */
 export function allViews(custom: ProfileView[] = useViews.getState().views): ProfileView[] {

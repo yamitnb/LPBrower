@@ -697,6 +697,7 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
     let folder_for_prep = input.stored.meta.folder.clone();
     let bookmarks_for_prep = input.bookmarks.clone();
     let enable_cdp_for_prep = input.cdp;
+    let has_proxy_for_prep = input.proxy.is_some();
     let color_for_prep = input
         .stored
         .meta
@@ -734,6 +735,9 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
             resolve_binary().unwrap_or(bin_for_prep)
         };
         crate::brand_engine::migrate_profile_prefs(&udd_for_prep);
+        if has_proxy_for_prep {
+            ensure_proxy_dns_prefs(&udd_for_prep);
+        }
         if enable_cdp_for_prep {
             let _ = std::fs::remove_file(udd_for_prep.join("DevToolsActivePort"));
         }
@@ -828,13 +832,12 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
         let Some(p) = input.proxy.as_ref() else {
             return None;
         };
-        // Pre-bind and pre-warm HTTP/HTTPS tunnels immediately; SOCKS5 tunnels
-        // also pre-warm eagerly when WebRTC doesn't need direct SOCKS5 UDP.
-        if !matches!(p.kind, proxy::ProxyKind::Socks5)
-            || matches!(webrtc_mode.as_str(), "block" | "tcp_only")
-            || cached_udp == Some(false)
-        {
+        let wants_udp_relay = matches!(p.kind, proxy::ProxyKind::Socks5)
+            && !matches!(webrtc_mode.as_str(), "block" | "tcp_only");
+        if !wants_udp_relay || cached_udp == Some(false) {
             crate::proxy_tunnel::ensure_tunnel(p).await.ok()
+        } else if cached_udp == Some(true) {
+            crate::proxy_tunnel::ensure_socks5_tunnel(p).await.ok()
         } else {
             None
         }
@@ -845,12 +848,21 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
     let (effective_bin, ext_alone, icon, adblock_ext, widevine_cached) =
         prep_res.unwrap_or_else(|_| (bin.to_path_buf(), false, None, None, false));
 
-    // If SOCKS5 had no cached UDP status before `udp_fut` ran and turned out not to
-    // relay UDP, route it through the local HTTP tunnel so Chromium never fires
-    // `Socks5UdpAssociator` UDP_ASSOCIATE retry storms.
+    // Route UDP-capable SOCKS5 profiles through the local native SOCKS5 bridge
+    // (`socks5://127.0.0.1:<port>`, which translates ATYP=0x03 domain & IPv6 BND.ADDR
+    // for Chromium's Socks5UdpAssociator AND pools pre-authenticated warm sockets),
+    // and route TCP-only SOCKS5 / HTTP / HTTPS profiles through `http://127.0.0.1:<port>`
+    // so Chromium never fires UDP_ASSOCIATE retry storms.
     let tunnel_url = match (eager_tunnel, input.proxy.as_ref()) {
         (Some(url), _) => Some(url),
-        (None, Some(p)) if !proxy_udp_ok => crate::proxy_tunnel::ensure_tunnel(p).await.ok(),
+        (None, Some(p))
+            if proxy_udp_ok
+                && matches!(p.kind, proxy::ProxyKind::Socks5)
+                && !matches!(webrtc_mode.as_str(), "block" | "tcp_only") =>
+        {
+            crate::proxy_tunnel::ensure_socks5_tunnel(p).await.ok()
+        }
+        (None, Some(p)) => crate::proxy_tunnel::ensure_tunnel(p).await.ok(),
         _ => None,
     };
 
@@ -894,13 +906,14 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
     let fp_file = input.udd.join("fingerprint.json");
     std::fs::write(&fp_file, &json).context("write fingerprint.json")?;
 
-    // Reuse the single geo result for ICE-candidate spoofing, cached snapshot as fallback.
+    // Reuse the single geo result for ICE-candidate spoofing, cached snapshot or STUN UDP exit IP as fallback.
     let proxy_public_ip: Option<String> = if let Some(p) = input.proxy.as_ref() {
         match &live_geo {
             Some(Ok(g)) if !g.ip.is_empty() => Some(g.ip.clone()),
             _ => proxy::latest_test(&p.id)
                 .map(|s| s.ip)
-                .filter(|ip| !ip.is_empty()),
+                .filter(|ip| !ip.is_empty())
+                .or_else(|| proxy::cached_udp_ip(p)),
         }
     } else {
         None
@@ -1084,6 +1097,14 @@ fn command_line(
             .unwrap_or_else(|| p.to_proxy_server_arg());
         args.push(format!("--proxy-server={proxy_arg}"));
 
+        // NOTE: Never pass `--host-resolver-rules` here — Chromium lists it in
+        // `kBadFlags` (`bad_flags_prompt.cc`), triggering the yellow infobar:
+        // "You are using an unsupported command-line flag: --host-resolver-rules=...".
+        // Chromium's `--proxy-server` (both `socks5://` and `http://`) already sends
+        // raw hostnames (`ATYP=0x03` / `CONNECT host:port`) through our local bridge,
+        // and `ensure_proxy_dns_prefs` disables link DNS prefetching + DoH natively
+        // in the profile's `Preferences` / `Local State`.
+
         // Always disable QUIC over proxies: HTTP/2 over TCP avoids fragmented
         // QUIC-over-SOCKS5 MTU blackholes and multi-second HTTP/3 fallback stalls.
         args.push("--disable-quic".into());
@@ -1193,6 +1214,74 @@ fn command_line(
     // Operator's own switches, last so they win a repeat.
     args.extend(extra);
     args
+}
+
+/// Disables speculative link DNS prefetching (`net.network_prediction_options = 2`)
+/// and built-in DoH (`dns_over_https.mode = "off"`) via native Chrome JSON files
+/// when a proxy is bound, preventing local DNS leaks without using `--host-resolver-rules`
+/// (which is in Chromium's `kBadFlags` and triggers an unsupported-flag warning bar).
+fn ensure_proxy_dns_prefs(udd: &Path) {
+    let default_dir = udd.join("Default");
+    if std::fs::create_dir_all(&default_dir).is_ok() {
+        let prefs_path = default_dir.join("Preferences");
+        let mut prefs: serde_json::Value = std::fs::read_to_string(&prefs_path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .filter(|v: &serde_json::Value| v.is_object())
+            .unwrap_or_else(|| serde_json::json!({}));
+
+        let already = prefs
+            .get("net")
+            .and_then(|n| n.get("network_prediction_options"))
+            .and_then(|v| v.as_i64())
+            == Some(2);
+
+        if !already {
+            if let Some(root) = prefs.as_object_mut() {
+                let net = root
+                    .entry("net")
+                    .or_insert_with(|| serde_json::json!({}));
+                if !net.is_object() {
+                    *net = serde_json::json!({});
+                }
+                if let Some(net_obj) = net.as_object_mut() {
+                    net_obj.insert("network_prediction_options".into(), serde_json::json!(2));
+                }
+                if let Ok(serialized) = serde_json::to_string(&prefs) {
+                    let _ = std::fs::write(&prefs_path, serialized);
+                }
+            }
+        }
+    }
+
+    let local_state_path = udd.join("Local State");
+    if local_state_path.is_file() {
+        if let Ok(raw) = std::fs::read_to_string(&local_state_path) {
+            if let Ok(mut ls) = serde_json::from_str::<serde_json::Value>(&raw) {
+                let already = ls
+                    .get("dns_over_https")
+                    .and_then(|d| d.get("mode"))
+                    .and_then(|m| m.as_str())
+                    == Some("off");
+                if !already {
+                    if let Some(root) = ls.as_object_mut() {
+                        let doh = root
+                            .entry("dns_over_https")
+                            .or_insert_with(|| serde_json::json!({}));
+                        if !doh.is_object() {
+                            *doh = serde_json::json!({});
+                        }
+                        if let Some(doh_obj) = doh.as_object_mut() {
+                            doh_obj.insert("mode".into(), serde_json::json!("off"));
+                        }
+                        if let Ok(serialized) = serde_json::to_string(&ls) {
+                            let _ = std::fs::write(&local_state_path, serialized);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// How long a launch waits for the browser to publish its debugging port. Six
@@ -2395,5 +2484,71 @@ mod tests {
         // Profile with adblock OFF: adblock dir does not appear in args.
         let args_off = argv_on_with(true, None, &p_plain, &UI, &settings());
         assert!(!args_off.iter().any(|a| a.contains("lpbrowser-adblock")), "{args_off:?}");
+    }
+
+    #[test]
+    fn socks5_local_bridge_hides_credentials_and_blocks_dns_leaks() {
+        let p = input(
+            json!({ "_meta": { "id": "p-s5", "rev": 1 }, "name": "SocksProfile", "webrtc": "auto" }),
+            Some(json!({
+                "id": "px-s5",
+                "name": "Residential S5",
+                "kind": "socks5",
+                "host": "gate.provider.example",
+                "port": 1080,
+                "username": "customer_1",
+                "password": "secret@password"
+            })),
+        );
+        let mut raw = p.stored.config.clone();
+        raw.remove("_meta");
+        let fp = PathBuf::from("/data/user-data/p-s5/fingerprint.json");
+        let ready = Ready {
+            fp_file: &fp,
+            icon: None,
+            adblock_ext: None,
+            taskbar_title: None,
+            raw: &raw,
+            proxy_udp_ok: true,
+            proxy_public_ip: Some("203.0.113.45"),
+            proxy_override: Some("socks5://127.0.0.1:54321"),
+            quiet_proxy_bg: true,
+            widevine_cached: true,
+            use_real_screen: false,
+            x11: false,
+            ext_alone: true,
+        };
+        let args = command_line(&p, &ready, &UI, &settings());
+        assert!(args.contains(&"--proxy-server=socks5://127.0.0.1:54321".to_string()), "{args:?}");
+        assert!(
+            !args.iter().any(|a| a.starts_with("--host-resolver-rules")),
+            "must never pass --host-resolver-rules (triggers Chromium kBadFlags warning bar): {args:?}"
+        );
+        assert!(
+            !args.iter().any(|a| a.contains("secret") || a.contains("customer_1")),
+            "raw credentials must never appear on CLI: {args:?}"
+        );
+
+        let tmp = std::env::temp_dir().join(format!("lpb-dns-prefs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("Default")).unwrap();
+        std::fs::write(
+            tmp.join("Default/Preferences"),
+            json!({ "browser": { "window_placement": { "left": 10, "top": 20, "right": 900, "bottom": 700 } } }).to_string(),
+        )
+        .unwrap();
+        std::fs::write(tmp.join("Local State"), json!({ "os_crypt": {} }).to_string()).unwrap();
+
+        super::ensure_proxy_dns_prefs(&tmp);
+
+        let prefs: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(tmp.join("Default/Preferences")).unwrap()).unwrap();
+        assert_eq!(prefs["net"]["network_prediction_options"], json!(2));
+        assert!(super::has_saved_window_placement(&tmp), "must preserve saved window placement");
+
+        let ls: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(tmp.join("Local State")).unwrap()).unwrap();
+        assert_eq!(ls["dns_over_https"]["mode"], json!("off"));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

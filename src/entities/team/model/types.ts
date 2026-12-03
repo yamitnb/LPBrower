@@ -18,7 +18,17 @@ export type Grant = { scope: GrantScope; action: TeamAction; allow: boolean };
 
 /** `last_seen_at`: unix seconds of their last request with the token they hold;
  *  null until they use their invite (a new invite makes it null again). */
-export type TeamMember = { id: string; name: string; active: boolean; created_at: number; epoch: number; last_seen_at: number | null };
+export type TeamMember = {
+  id: string;
+  name: string;
+  active: boolean;
+  created_at: number;
+  epoch: number;
+  last_seen_at: number | null;
+  username?: string;
+  has_password?: boolean;
+};
+export type AdminAccountInfo = { username: string; has_password: boolean };
 export type TeamFolder = { name: string; color: string; profiles: number };
 export type TeamProfileRef = { id: string; name: string; folder: string };
 export type TeamInfo = { id: string; name: string };
@@ -67,7 +77,10 @@ export type TeamRestored = { kind: TeamTrashKind; id: string; name: string; revi
  *  refusal rejects with the server's message as TeamError prints it. */
 export type TeamCommands = {
   team_admin_overview: { args: { teamId: string }; result: TeamOverview };
-  team_admin_member_create: { args: { teamId: string; name: string }; result: CreatedMember };
+  team_admin_member_create: { args: { teamId: string; name: string; username?: string; password?: string }; result: CreatedMember };
+  team_admin_member_credentials: { args: { teamId: string; memberId: string; name?: string; username?: string; password?: string }; result: TeamMember };
+  team_admin_account_get: { args: { teamId: string }; result: AdminAccountInfo };
+  team_admin_account_update: { args: { teamId: string; username?: string; newPassword?: string }; result: AdminAccountInfo };
   team_admin_member_set_active: { args: { teamId: string; memberId: string; active: boolean }; result: TeamMember };
   team_admin_member_delete: { args: { teamId: string; memberId: string }; result: null };
   team_admin_member_reissue: { args: { teamId: string; memberId: string }; result: CreatedMember };

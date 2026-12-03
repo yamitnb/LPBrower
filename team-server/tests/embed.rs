@@ -73,3 +73,147 @@ async fn a_test_can_run_a_server_and_reach_it_over_plain_http() {
     drop(again);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn account_login_syncs_across_devices_and_enforces_admin_controls() {
+    let dir = std::env::temp_dir().join(format!("lpbrowser-auth-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let mut cfg = shardbrowser_team_server::Config::new(&dir);
+    cfg.admin_username = Some("boss".into());
+    cfg.admin_password = Some("BossPass123!".into());
+    let srv = TestServer::start_with(cfg).await.unwrap();
+    let key = srv.server.public_key();
+
+    // Admin logs in with username + password
+    let (code, admin_login) = http(
+        &srv.url,
+        &key,
+        "POST",
+        "/auth/login",
+        "",
+        r#"{"username":"BOSS","password":"BossPass123!"}"#,
+    )
+    .await;
+    assert_eq!(code, 200, "{admin_login}");
+    let admin_json: serde_json::Value = serde_json::from_str(&admin_login).unwrap();
+    assert_eq!(admin_json["account"]["admin"], true);
+    assert_eq!(admin_json["account"]["username"], "boss");
+    let admin_tok = admin_json["token"].as_str().unwrap();
+
+    // Admin creates a user account via API
+    let (code, created) = http(
+        &srv.url,
+        &key,
+        "POST",
+        "/admin/members",
+        admin_tok,
+        r#"{"name":"Minh Nguyen","username":"minh.nguyen","password":"UserPass999"}"#,
+    )
+    .await;
+    assert_eq!(code, 201, "{created}");
+    let created_json: serde_json::Value = serde_json::from_str(&created).unwrap();
+    let user_id = created_json["id"].as_str().unwrap();
+    assert_eq!(created_json["username"], "minh.nguyen");
+    assert_eq!(created_json["has_password"], true);
+
+    // Wrong password rejected
+    let (code, _) = http(
+        &srv.url,
+        &key,
+        "POST",
+        "/auth/login",
+        "",
+        r#"{"username":"minh.nguyen","password":"WrongPassword"}"#,
+    )
+    .await;
+    assert_eq!(code, 401);
+
+    // User logs in on Device 1 and uploads a personal profile to /me/profiles
+    let (code, login1) = http(
+        &srv.url,
+        &key,
+        "POST",
+        "/auth/login",
+        "",
+        r#"{"username":"Minh.Nguyen","password":"UserPass999"}"#,
+    )
+    .await;
+    assert_eq!(code, 200, "{login1}");
+    let tok1 = serde_json::from_str::<serde_json::Value>(&login1).unwrap()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let (code, put_res) = http(
+        &srv.url,
+        &key,
+        "PUT",
+        "/me/profiles/p-sync-1",
+        &tok1,
+        r#"{"name":"Shopee Store 1","folder":"Ecom","data":"eyJuYW1lIjoiU2hvcGVlIFN0b3JlIDEifQ==","base_revision":0}"#,
+    )
+    .await;
+    assert_eq!(code, 201, "{put_res}");
+
+    // User logs in on Device 2: Device 1 stays valid and Device 2 sees the synced profile immediately!
+    let (code, login2) = http(
+        &srv.url,
+        &key,
+        "POST",
+        "/auth/login",
+        "",
+        r#"{"username":"minh.nguyen","password":"UserPass999"}"#,
+    )
+    .await;
+    assert_eq!(code, 200, "{login2}");
+    let tok2 = serde_json::from_str::<serde_json::Value>(&login2).unwrap()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(http(&srv.url, &key, "GET", "/me", &tok1, "").await.0, 200, "Device 1 remains active");
+    let (code, profiles_on_dev2) = http(&srv.url, &key, "GET", "/me/profiles", &tok2, "").await;
+    assert_eq!(code, 200);
+    assert!(profiles_on_dev2.contains("Shopee Store 1"), "{profiles_on_dev2}");
+
+    // User changes own password -> old tokens become token_replaced, new password works
+    let (code, pw_changed) = http(
+        &srv.url,
+        &key,
+        "POST",
+        "/me/password",
+        &tok2,
+        r#"{"current_password":"UserPass999","new_password":"NewPass2027!"}"#,
+    )
+    .await;
+    assert_eq!(code, 200, "{pw_changed}");
+    let (code, old_try) = http(&srv.url, &key, "GET", "/me", &tok1, "").await;
+    assert_eq!(code, 401, "{old_try}");
+    assert!(old_try.contains("token_replaced"), "{old_try}");
+
+    // Admin disables user -> login refused with switched_off
+    let (code, _) = http(
+        &srv.url,
+        &key,
+        "PATCH",
+        &format!("/admin/members/{user_id}"),
+        admin_tok,
+        r#"{"active":false}"#,
+    )
+    .await;
+    assert_eq!(code, 200);
+    let (code, off_login) = http(
+        &srv.url,
+        &key,
+        "POST",
+        "/auth/login",
+        "",
+        r#"{"username":"minh.nguyen","password":"NewPass2027!"}"#,
+    )
+    .await;
+    assert_eq!(code, 403, "{off_login}");
+    assert!(off_login.contains("switched_off"), "{off_login}");
+
+    drop(srv);
+    let _ = std::fs::remove_dir_all(&dir);
+}

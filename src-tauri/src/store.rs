@@ -25,7 +25,26 @@ pub fn migrate_legacy_dir(parent: &Path) {
     }
 }
 
-pub fn config_root() -> Result<PathBuf> {
+static ACCOUNT_WORKSPACE: OnceLock<RwLock<Option<String>>> = OnceLock::new();
+
+fn workspace_cell() -> &'static RwLock<Option<String>> {
+    ACCOUNT_WORKSPACE.get_or_init(|| RwLock::new(None))
+}
+
+/// Point `config_root()` and `local_root()` to an isolated per-account directory
+/// under `accounts/<workspace>/` (`None` uses the bare root, e.g. in unit tests).
+pub fn set_account_workspace(workspace: Option<String>) {
+    if let Ok(mut g) = workspace_cell().write() {
+        *g = workspace.filter(|s| !s.trim().is_empty());
+    }
+}
+
+pub fn account_workspace() -> Option<String> {
+    workspace_cell().read().ok().and_then(|g| g.clone())
+}
+
+/// Machine-wide config directory (`$APPDATA/LPBrower-launcher` or macOS App Support).
+pub fn machine_config_root() -> Result<PathBuf> {
     #[cfg(test)]
     let root = test_config_or_panic("config root");
     #[cfg(not(test))]
@@ -38,9 +57,8 @@ pub fn config_root() -> Result<PathBuf> {
     Ok(root)
 }
 
-/// What stays on this machine: on Windows the config dir roams with the
-/// account to other PCs. The same folder as `config_root` on macOS.
-pub fn local_root() -> Result<PathBuf> {
+/// Machine-wide local data directory (`$LOCALAPPDATA/LPBrower-launcher` or macOS App Support).
+pub fn machine_local_root() -> Result<PathBuf> {
     #[cfg(test)]
     let root = test_config_or_panic("local root").join("local");
     #[cfg(not(test))]
@@ -48,6 +66,28 @@ pub fn local_root() -> Result<PathBuf> {
         let parent = dirs::data_local_dir().context("OS local data dir unavailable")?;
         migrate_legacy_dir(&parent);
         parent.join(APP_DIR_NAME)
+    };
+    std::fs::create_dir_all(&root)?;
+    Ok(root)
+}
+
+pub fn config_root() -> Result<PathBuf> {
+    let base = machine_config_root()?;
+    let root = match account_workspace() {
+        Some(ws) => base.join("accounts").join(ws),
+        None => base,
+    };
+    std::fs::create_dir_all(&root)?;
+    Ok(root)
+}
+
+/// What stays on this machine: on Windows the config dir roams with the
+/// account to other PCs. The same folder as `config_root` on macOS.
+pub fn local_root() -> Result<PathBuf> {
+    let base = machine_local_root()?;
+    let root = match account_workspace() {
+        Some(ws) => base.join("accounts").join(ws),
+        None => base,
     };
     std::fs::create_dir_all(&root)?;
     Ok(root)
@@ -157,7 +197,7 @@ pub fn trash_dir() -> Result<PathBuf> {
 }
 
 pub fn fingerprints_dir() -> Result<PathBuf> {
-    let p = config_root()?.join("fingerprints");
+    let p = machine_config_root()?.join("fingerprints");
     std::fs::create_dir_all(&p)?;
     Ok(p)
 }
@@ -166,7 +206,11 @@ pub fn fingerprints_dir() -> Result<PathBuf> {
 /// the project's git LFS bucket).  Every freshly-created profile gets a
 /// pre-warmed copy so a DRM page doesn't stall on the component updater.
 pub fn widevine_cache_dir() -> Result<PathBuf> {
-    Ok(config_root()?.join("widevine-cdm"))
+    Ok(machine_config_root()?.join("widevine-cdm"))
+}
+
+pub fn views_path() -> Result<PathBuf> {
+    Ok(config_root()?.join("views.json"))
 }
 
 pub fn proxies_path() -> Result<PathBuf> {
@@ -272,6 +316,7 @@ impl TestRoot {
 impl Drop for TestRoot {
     fn drop(&mut self) {
         TEST_CONFIG.with(|c| *c.borrow_mut() = None);
+        set_account_workspace(None);
         set_data_root(None);
         let _ = std::fs::remove_dir_all(&self.path);
     }

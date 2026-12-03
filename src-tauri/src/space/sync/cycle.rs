@@ -313,6 +313,11 @@ async fn cycle(c: &TeamClient) -> Result<(), Stop> {
             let r = items(c, kind, &mut p, &mut told).await;
             p.apply(r)?;
         }
+        {
+            let mut p = Patch::default();
+            let r = launcher_prefs(c, &mut p, &mut told).await;
+            p.apply(r)?;
+        }
         Ok::<(), Stop>(())
     }
     .await;
@@ -1419,4 +1424,175 @@ fn gone(r: Net<()>) -> Net<()> {
         Err(e) if e.status() == Some(404) => Ok(()),
         r => r,
     }
+}
+
+// ---- portable launcher preferences, folder icons & custom views ----
+
+const PREFS_PATH: &str = "/me/items/sync/launcher-prefs";
+const PREFS_REC_KIND: &str = "launcher_prefs";
+const PREFS_REC_ID: &str = "prefs";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct PortablePrefs {
+    #[serde(default)]
+    theme: String,
+    #[serde(default)]
+    geo_checker: Option<String>,
+    #[serde(default)]
+    screen_resolution_mode: Option<String>,
+    #[serde(default)]
+    helper_enabled: bool,
+    #[serde(default)]
+    camera_enabled: bool,
+    #[serde(default)]
+    show_profile_name: bool,
+    #[serde(default)]
+    adblock_enabled: bool,
+    #[serde(default)]
+    helper_triggers: Vec<String>,
+    #[serde(default)]
+    minimize_to_tray: bool,
+    #[serde(default)]
+    ext_update_check: bool,
+    #[serde(default)]
+    folder_icons: BTreeMap<String, String>,
+    #[serde(default)]
+    views: Value,
+}
+
+fn read_local_prefs() -> Option<(PortablePrefs, bool)> {
+    let settings_exists = crate::store::settings_path().is_ok_and(|p| p.exists());
+    let views_path = crate::store::views_path().ok()?;
+    let views_exists = views_path.exists();
+    let s = crate::settings::load().ok()?;
+    let folders = local::folders::list().ok();
+    let has_custom_icons = folders
+        .as_ref()
+        .is_some_and(|f| f.meta.values().any(|m| !m.icon.is_empty() && m.icon != "folder"));
+    let folder_icons: BTreeMap<String, String> = folders
+        .map(|f| {
+            f.meta
+                .into_iter()
+                .filter(|(_, m)| !m.icon.is_empty() && m.icon != "folder")
+                .map(|(k, m)| (k, m.icon))
+                .collect()
+        })
+        .unwrap_or_default();
+    let views = std::fs::read(&views_path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .unwrap_or(Value::Null);
+    let has_any = settings_exists || views_exists || has_custom_icons;
+    Some((
+        PortablePrefs {
+            theme: s.theme,
+            geo_checker: s.geo_checker,
+            screen_resolution_mode: s.screen_resolution_mode,
+            helper_enabled: s.helper_enabled,
+            camera_enabled: s.camera_enabled,
+            show_profile_name: s.show_profile_name,
+            adblock_enabled: s.adblock_enabled,
+            helper_triggers: s.helper_triggers,
+            minimize_to_tray: s.minimize_to_tray,
+            ext_update_check: s.ext_update_check,
+            folder_icons,
+            views,
+        },
+        has_any,
+    ))
+}
+
+fn apply_remote_prefs(prefs: &PortablePrefs, told: &mut Told) {
+    if let Ok(mut cur) = crate::settings::load() {
+        if !prefs.theme.is_empty() {
+            cur.theme = prefs.theme.clone();
+        }
+        cur.geo_checker = prefs.geo_checker.clone();
+        cur.screen_resolution_mode = prefs.screen_resolution_mode.clone();
+        cur.helper_enabled = prefs.helper_enabled;
+        cur.camera_enabled = prefs.camera_enabled;
+        cur.show_profile_name = prefs.show_profile_name;
+        cur.adblock_enabled = prefs.adblock_enabled;
+        cur.helper_triggers = prefs.helper_triggers.clone();
+        cur.minimize_to_tray = prefs.minimize_to_tray;
+        cur.ext_update_check = prefs.ext_update_check;
+        let _ = crate::settings::save(&cur);
+    }
+    if let Ok(st) = local::folders::list() {
+        for (folder_name, icon) in &prefs.folder_icons {
+            let color = st.meta.get(folder_name).and_then(|m| m.color.clone());
+            let _ = local::folders::set_meta(
+                folder_name,
+                super::super::folders::FolderMeta { color, icon: icon.clone() },
+            );
+        }
+        if !prefs.folder_icons.is_empty() {
+            told.topics.insert("folders");
+        }
+    }
+    if !prefs.views.is_null() {
+        if let Ok(vp) = crate::store::views_path() {
+            if let Ok(bytes) = serde_json::to_vec_pretty(&prefs.views) {
+                let _ = std::fs::write(&vp, bytes);
+            }
+        }
+    }
+    let tell = super::super::live::default_tell();
+    tell(
+        "prefs-synced",
+        json!({
+            "views": prefs.views,
+            "theme": prefs.theme,
+            "adblock_enabled": prefs.adblock_enabled,
+        }),
+    );
+}
+
+async fn launcher_prefs(c: &TeamClient, p: &mut Patch, told: &mut Told) -> Result<(), Stop> {
+    let Some((here, has_local)) = read_local_prefs() else { return Ok(()) };
+    let local_val = serde_json::to_value(&here).unwrap_or_default();
+    let local_hash = digest(&local_val);
+    let b = book::read();
+    let rec = b.rec(PREFS_REC_KIND, PREFS_REC_ID);
+    let remote_row: Option<ItemRow> = match c.get::<ItemRow>(PREFS_PATH).await {
+        Ok(r) => Some(r),
+        Err(e) if e.status() == Some(404) => None,
+        Err(e) if fatal(&e) => return Err(e.into()),
+        Err(_) => return Ok(()),
+    };
+
+    match (rec, remote_row) {
+        (_, Some(row)) if rec.is_none_or(|r| r.rev != row.revision) => {
+            if let Some(val) = opened(&row.data) {
+                if let Ok(remote_prefs) = serde_json::from_value::<PortablePrefs>(val.clone()) {
+                    apply_remote_prefs(&remote_prefs, told);
+                    let applied_hash = read_local_prefs()
+                        .and_then(|(lp, _)| serde_json::to_value(lp).ok())
+                        .map(|v| digest(&v))
+                        .unwrap_or_else(|| digest(&val));
+                    p.rec(PREFS_REC_KIND, PREFS_REC_ID, Some(Rec::of(row.revision, applied_hash)));
+                }
+            }
+        }
+        (None, None) if has_local => {
+            let body = json!({ "name": "launcher-prefs", "data": b64(&here), "base_revision": 0 });
+            if let Some(w) = skip(c.json::<ItemWritten>(Method::PUT, PREFS_PATH, Some(&body)).await, "launcher-prefs")? {
+                p.rec(PREFS_REC_KIND, PREFS_REC_ID, Some(Rec::of(w.revision, local_hash)));
+            }
+        }
+        (Some(r), Some(row)) if r.hash != local_hash => {
+            let body = json!({ "name": "launcher-prefs", "data": b64(&here), "base_revision": row.revision });
+            if let Some(w) = skip(c.json::<ItemWritten>(Method::PUT, PREFS_PATH, Some(&body)).await, "launcher-prefs")? {
+                p.rec(PREFS_REC_KIND, PREFS_REC_ID, Some(Rec::of(w.revision, local_hash)));
+            }
+        }
+        (Some(_), None) if has_local => {
+            let body = json!({ "name": "launcher-prefs", "data": b64(&here), "base_revision": 0 });
+            if let Some(w) = skip(c.json::<ItemWritten>(Method::PUT, PREFS_PATH, Some(&body)).await, "launcher-prefs")? {
+                p.rec(PREFS_REC_KIND, PREFS_REC_ID, Some(Rec::of(w.revision, local_hash)));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }

@@ -44,6 +44,12 @@ pub struct Member {
     pub epoch: u64,
     /// Their last request, to the minute; None until they first use their invite.
     pub last_seen_at: Option<u64>,
+    /// Login username (or email) assigned by the admin, when account login is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    /// Whether this member has a password set for account-based login.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_password: bool,
 }
 
 /// The admin's rights as a grant table: every action, on the whole team.

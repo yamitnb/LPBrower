@@ -1,0 +1,176 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Button, Input, cn } from "@proxyshard/shardx-ui-kit";
+import lpbrowserAppIcon from "../../shared/assets/lpbrowser-app-icon.png";
+import { useT } from "../../shared/i18n";
+import { shellPadClass, titleBarOnMouseDown } from "../../shared/lib/dragWindow";
+import { LoadingRows } from "../../shared/ui/ListStates";
+import { ShellWindowControls } from "../WindowControls";
+import { sidebarWidthClass, useRail } from "../Sidebar/Sidebar";
+import {
+  DEFAULT_CLOUD_SERVER,
+  accountError,
+  useAccount,
+  wireAccountEvents,
+} from "../../entities/account";
+
+export function AccountGate({ children }: { children: ReactNode }) {
+  const t = useT();
+  const status = useAccount((s) => s.status);
+  const state = useAccount((s) => s.state);
+  const login = useAccount((s) => s.login);
+
+  const [ident, setIdent] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [seeded, setSeeded] = useState(false);
+
+  useEffect(() => {
+    const off = wireAccountEvents();
+    void useAccount.getState().load().catch(() => {});
+    return off;
+  }, []);
+
+  useEffect(() => {
+    if (state && !seeded) {
+      setIdent(state.last_username || "");
+      setSeeded(true);
+    }
+  }, [state, seeded]);
+
+  if (status === "idle" || status === "loading") {
+    return <LoginSkeleton />;
+  }
+
+  if (state?.session) {
+    return <>{children}</>;
+  }
+
+  const ready = Boolean(ident.trim()) && Boolean(password);
+  const lostReason = state?.session_lost_reason;
+  const lostBanner = lostReason === "expired"
+    ? t("account.lostExpired")
+    : lostReason === "revoked"
+      ? t("account.lostRevoked")
+      : lostReason === "token_replaced"
+        ? t("account.lostPasswordChanged")
+        : null;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ready || busy) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await login(DEFAULT_CLOUD_SERVER, ident.trim(), password);
+      setPassword("");
+    } catch (ex) {
+      setErr(accountError(ex));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      data-account-gate
+      className="fixed inset-0 z-(--layer-chrome) flex items-center justify-center bg-bg-canvas text-text-strong-950"
+      onMouseDown={titleBarOnMouseDown}
+    >
+      <ShellWindowControls />
+      <main
+        className="w-[420px] rounded-panel border border-stroke-soft-200 bg-bg-white-0 px-8 py-8 shadow-sm"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="mb-6 flex flex-col items-center text-center">
+          <img
+            src={lpbrowserAppIcon}
+            alt="LPBrowser"
+            draggable={false}
+            className="mb-3 size-[48px] object-contain drop-shadow-xs"
+          />
+          <h1 className="m-0 mb-1 text-page-title text-text-strong-950">
+            {t("account.gateTitle")}
+          </h1>
+          <p className="m-0 text-secondary text-text-sub-600">
+            {t("account.gateSubtitle")}
+          </p>
+        </div>
+
+        {(lostBanner || err) && (
+          <div
+            role="alert"
+            data-login-error
+            className="mb-4 rounded-control border border-stroke-soft-200 bg-bg-weak-50 px-3 py-2 text-help text-error-text"
+          >
+            {err ?? lostBanner}
+          </div>
+        )}
+
+        <form className="flex flex-col gap-3.5" onSubmit={(e) => void submit(e)}>
+          <Input
+            autoFocus
+            inputSize="xsmall"
+            label={t("account.loginIdentLabel")}
+            placeholder={t("account.loginIdentPlaceholder")}
+            value={ident}
+            maxLength={120}
+            disabled={busy}
+            onChange={(e) => { setIdent(e.target.value); setErr(null); }}
+          />
+          <Input
+            type="password"
+            inputSize="xsmall"
+            label={t("account.loginKeyLabel")}
+            placeholder={t("account.loginKeyPlaceholder")}
+            value={password}
+            maxLength={256}
+            disabled={busy}
+            onChange={(e) => { setPassword(e.target.value); setErr(null); }}
+          />
+          <div className="mt-1.5 flex flex-col gap-2">
+            <Button
+              type="submit"
+              variant="primary"
+              mode="filled"
+              size="small"
+              className="w-full justify-center"
+              isLoading={busy}
+              disabled={!ready}
+            >
+              {busy ? t("account.signingIn") : t("account.signIn")}
+            </Button>
+          </div>
+        </form>
+
+        <div className="mt-4 flex flex-col items-center text-center">
+          <p className="m-0 text-help text-text-soft-400">
+            {t("account.adminManagedHint")}
+          </p>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function LoginSkeleton() {
+  const rail = useRail();
+  return (
+    <div
+      className={cn("relative grid h-full grid-cols-[auto_minmax(0,1fr)] gap-panel bg-bg-canvas", shellPadClass())}
+      onMouseDown={titleBarOnMouseDown}
+    >
+      <div className={cn("rounded-panel bg-bg-white-0", sidebarWidthClass(rail))} />
+      <main className="flex min-w-0 flex-col overflow-hidden rounded-panel bg-bg-page">
+        <div className="h-[52px]" />
+        <div className="flex min-h-0 flex-1 flex-col px-gutter pb-5">
+          <div className="list-tile min-h-0 flex-1 overflow-hidden">
+            <div className="h-[32px]" />
+            <LoadingRows />
+          </div>
+        </div>
+      </main>
+      <ShellWindowControls />
+    </div>
+  );
+}

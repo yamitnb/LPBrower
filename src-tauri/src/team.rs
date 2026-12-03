@@ -255,6 +255,65 @@ pub fn space_epoch() -> u64 {
     SPACE_EPOCH.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+pub fn bump_space_epoch() {
+    SPACE_EPOCH.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Bind personal cloud sync (`/me/*`) for an authenticated LPBrowser user account.
+/// Keeps user accounts strictly isolated: never adds a `TeamLink` to `s.teams`,
+/// so Team collaboration remains separately configured by the user.
+pub fn bind_account_session(
+    server: &str,
+    token: &str,
+    perm_key: &str,
+    team_id: &str,
+    _team_name: &str,
+    member_id: &str,
+    admin: bool,
+    preferred_device_id: Option<&str>,
+) -> Result<SpaceState> {
+    {
+        let _edit = edit_lock();
+        let mut s = load()?;
+        if let Some(did) = preferred_device_id.filter(|d| !d.is_empty()) {
+            s.device_id = did.to_string();
+        }
+        s.sync = Some(SyncLink {
+            server: server.to_string(),
+            team_id: team_id.to_string(),
+            member_id: member_id.to_string(),
+            admin,
+            token: token.to_string(),
+            key: perm_key.to_string(),
+        });
+        save(&s)?;
+        bump_space_epoch();
+    }
+    state()
+}
+
+/// Replace the saved token after the user changes their own password on this device.
+pub fn update_session_token(team_id: &str, next_token: &str) -> Result<()> {
+    let _edit = edit_lock();
+    let mut s = load()?;
+    if s.tokens.contains_key(team_id) {
+        s.tokens.insert(team_id.to_string(), next_token.to_string());
+    }
+    if let Some(l) = s.sync.as_mut() {
+        l.token = next_token.to_string();
+    }
+    save(&s)
+}
+
+/// Whether `server` and `token` still match the active personal sync link.
+pub fn sync_matches(server: &str, token: &str) -> bool {
+    let clean = server.trim_end_matches('/');
+    peek()
+        .ok()
+        .and_then(|s| s.sync)
+        .is_some_and(|l| l.server.trim_end_matches('/') == clean && l.token == token)
+}
+
 /// The file holds member tokens, so only this account may read it.
 #[cfg(unix)]
 fn write_private(path: &std::path::Path, body: &[u8]) -> Result<()> {

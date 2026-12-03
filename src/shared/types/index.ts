@@ -9,6 +9,7 @@ export const SECTIONS = [
   "trash",
   "settings",
   "team",
+  "users",
 ] as const;
 export type Section = (typeof SECTIONS)[number];
 

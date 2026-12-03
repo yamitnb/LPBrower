@@ -8,82 +8,46 @@ import {
 } from "../../../shared/icons";
 import { CountryFlag } from "../../../shared/ui/CountryFlag";
 import { proxyFullTest, type ProxyEntry, type ProxyTestSnapshot } from "../../../entities/proxy";
+import { formatProxyUrlLine, parseProxyLineInput } from "../../../entities/proxy/lib/parseProxyLine";
 import { useProfile } from "../../../entities/profile";
 
 type ProxyKind = "http" | "socks5" | "none";
 
-function composeLine(kind: ProxyKind, host: string, port: string, username = "", password = ""): string {
-  const p = Number(port);
-  const h = host.trim();
-  if (kind === "none" || !h || !p) return "";
-  const auth = username ? `${encodeURIComponent(username)}:${encodeURIComponent(password)}@` : "";
-  return `${kind}://${auth}${h}:${p}`;
-}
-
 const PROTOCOL_OPTIONS: { value: ProxyKind; label: string; hint: string }[] = [
   { value: "http", label: "HTTP", hint: "Phổ biến" },
-  { value: "socks5", label: "SOCKS5", hint: "Hỗ trợ UDP" },
+  { value: "socks5", label: "SOCKS5", hint: "TCP + UDP / WebRTC" },
   { value: "none", label: "Không dùng proxy", hint: "IP máy thật" },
 ];
 
 export function ProxyTab({ draft }: { draft: ProfileFormDraft }) {
   const proxies = useProfile((s) => s.proxies);
   const savedProxy = draft.form.proxy_id ? proxies.find((p) => p.id === draft.form.proxy_id) : undefined;
+  const initialParsed = !savedProxy && draft.newProxyLine ? parseProxyLineInput(draft.newProxyLine, "http") : null;
 
   const [proxyKind, setProxyKind] = useState<ProxyKind>(() => {
     if (savedProxy) return savedProxy.kind === "socks5" ? "socks5" : "http";
-    if (draft.newProxyLine) {
-      return draft.newProxyLine.startsWith("socks5://") ? "socks5" : "http";
-    }
+    if (initialParsed) return initialParsed.kind;
     return "http";
   });
 
   const [host, setHost] = useState<string>(() => {
     if (savedProxy) return savedProxy.host;
-    if (draft.newProxyLine) {
-      const clean = draft.newProxyLine.replace(/^(socks5|https?):\/\//, "");
-      const hp = clean.includes("@") ? clean.split("@")[1] : clean;
-      return hp.split(":")[0] || "";
-    }
-    return "";
+    return initialParsed?.host ?? "";
   });
 
   const [port, setPort] = useState<string>(() => {
     if (savedProxy) return String(savedProxy.port);
-    if (draft.newProxyLine) {
-      const clean = draft.newProxyLine.replace(/^(socks5|https?):\/\//, "");
-      const hp = clean.includes("@") ? clean.split("@")[1] : clean;
-      return hp.split(":")[1] || "";
-    }
-    return "";
+    return initialParsed?.port ?? "";
   });
 
   const [username, setUsername] = useState<string>(() => {
     if (savedProxy) return savedProxy.username;
-    if (draft.newProxyLine) {
-      const clean = draft.newProxyLine.replace(/^(socks5|https?):\/\//, "");
-      if (clean.includes("@")) {
-        const auth = clean.split("@")[0];
-        return decodeURIComponent(auth.split(":")[0] || "");
-      }
-      const parts = clean.split(":");
-      if (parts.length >= 3) return parts[2] || "";
-    }
-    return "";
+    return initialParsed?.username ?? "";
   });
 
   const [password, setPassword] = useState<string>(() => {
     if (savedProxy) return savedProxy.password;
-    if (draft.newProxyLine) {
-      const clean = draft.newProxyLine.replace(/^(socks5|https?):\/\//, "");
-      if (clean.includes("@")) {
-        const auth = clean.split("@")[0];
-        return decodeURIComponent(auth.split(":")[1] || "");
-      }
-      const parts = clean.split(":");
-      if (parts.length >= 4) return parts[3] || "";
-    }
-    return "";
+    return initialParsed?.password ?? "";
   });
 
   const [showPass, setShowPass] = useState(false);
@@ -99,7 +63,7 @@ export function ProxyTab({ draft }: { draft: ProfileFormDraft }) {
       patchForm({ proxy_id: null });
       return;
     }
-    const line = composeLine(newKind, newHost, newPort, newUser, newPass);
+    const line = formatProxyUrlLine(newKind, newHost, newPort, newUser, newPass);
     patchDraft({ newProxyLine: line });
     patchForm({ proxy_id: null });
   };
@@ -124,53 +88,22 @@ export function ProxyTab({ draft }: { draft: ProfileFormDraft }) {
       return;
     }
 
-    if (trimmed.includes("://") || trimmed.includes(":") || trimmed.includes("@")) {
-      let rest = trimmed;
-      let detectedKind: ProxyKind = proxyKind === "none" ? "http" : proxyKind;
-
-      if (rest.startsWith("socks5://")) {
-        detectedKind = "socks5";
-        rest = rest.slice(9);
-      } else if (rest.startsWith("http://")) {
-        detectedKind = "http";
-        rest = rest.slice(7);
-      } else if (rest.startsWith("https://")) {
-        detectedKind = "http";
-        rest = rest.slice(8);
+    const fallback = proxyKind === "none" ? "socks5" : proxyKind;
+    const parsed = parseProxyLineInput(trimmed, fallback);
+    if (parsed) {
+      setProxyKind(parsed.kind);
+      setHost(parsed.host);
+      setPort(parsed.port);
+      if (parsed.username || parsed.password || trimmed.includes("@") || trimmed.split(":").length >= 4) {
+        setUsername(parsed.username);
+        setPassword(parsed.password);
+        syncToDraft(parsed.kind, parsed.host, parsed.port, parsed.username, parsed.password);
+      } else {
+        syncToDraft(parsed.kind, parsed.host, parsed.port, username, password);
       }
-
-      let newHost = "";
-      let newPort = "";
-      let newUser = "";
-      let newPass = "";
-
-      if (rest.includes("@")) {
-        const [auth, hp] = rest.split("@");
-        const [u, p = ""] = auth.split(":");
-        newUser = decodeURIComponent(u || "");
-        newPass = decodeURIComponent(p || "");
-        const [h, pt = ""] = hp.split(":");
-        newHost = h || "";
-        newPort = pt || "";
-      } else if (rest.includes(":")) {
-        const parts = rest.split(":");
-        newHost = parts[0] || "";
-        newPort = parts[1] || "";
-        newUser = parts[2] || "";
-        newPass = parts[3] || "";
-      }
-
-      if (newHost) {
-        setProxyKind(detectedKind);
-        setHost(newHost);
-        setPort(newPort);
-        setUsername(newUser);
-        setPassword(newPass);
-        setTestResult(null);
-        setTestError(null);
-        syncToDraft(detectedKind, newHost, newPort, newUser, newPass);
-        return;
-      }
+      setTestResult(null);
+      setTestError(null);
+      return;
     }
 
     setHost(raw);
@@ -186,7 +119,7 @@ export function ProxyTab({ draft }: { draft: ProfileFormDraft }) {
       host: host.trim(),
       port: Number(port) || 0,
       username: username.trim(),
-      password: password.trim(),
+      password,
       country: "",
       notes: "",
     };
@@ -197,7 +130,7 @@ export function ProxyTab({ draft }: { draft: ProfileFormDraft }) {
 
     try {
       const snap = await proxyFullTest(entry);
-      if (snap && snap.ip) {
+      if (snap && (snap.ip || snap.tcp_ms != null)) {
         setTestResult(snap);
       } else {
         setTestError(snap?.geo_error || snap?.udp_error || "Không thể kết nối đến máy chủ Proxy.");
@@ -471,17 +404,36 @@ export function ProxyTab({ draft }: { draft: ProfileFormDraft }) {
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-success-base/10 border border-success-base/25 px-3 py-2 text-xs">
           <div className="flex items-center gap-2 min-w-0">
             <CheckCircleIcon className="size-3.5 shrink-0 text-success-base" />
-            <span className="font-mono font-semibold text-text-strong-950">{testResult.ip}</span>
+            <span className="font-mono font-semibold text-text-strong-950">{testResult.ip || "Đã kết nối"}</span>
             {testResult.country_code && <CountryFlag cc={testResult.country_code} height={12} />}
             <span className="text-text-sub-600 truncate">
               {testResult.country || testResult.country_code}{testResult.isp ? ` · ${testResult.isp}` : ""}
             </span>
           </div>
-          {testResult.tcp_ms != null && (
-            <span className="font-mono text-[11px] font-semibold text-success-text tabular-nums">
-              {testResult.tcp_ms} ms
-            </span>
-          )}
+          <div className="flex items-center gap-1.5">
+            {testResult.tcp_ms != null && (
+              <span className="rounded bg-success-base/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-success-text tabular-nums">
+                TCP {testResult.tcp_ms}ms
+              </span>
+            )}
+            {proxyKind === "socks5" && (
+              testResult.udp_ms != null ? (
+                <span
+                  title="SOCKS5 hỗ trợ UDP_ASSOCIATE (WebRTC qua UDP relay)"
+                  className="rounded bg-success-base/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-success-text tabular-nums"
+                >
+                  UDP {testResult.udp_ms}ms
+                </span>
+              ) : (
+                <span
+                  title={testResult.udp_error || "Proxy chỉ hỗ trợ TCP — trình duyệt sẽ tự động dùng cầu nối TCP an toàn"}
+                  className="rounded bg-bg-weak-50 border border-stroke-soft-200 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-text-sub-600"
+                >
+                  TCP-only
+                </span>
+              )
+            )}
+          </div>
         </div>
       )}
 

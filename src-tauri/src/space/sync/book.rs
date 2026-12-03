@@ -50,6 +50,20 @@ impl Default for Kinds {
     }
 }
 
+impl Kinds {
+    /// Full automatic cloud sync across devices for account-managed sessions.
+    pub fn all() -> Self {
+        Kinds {
+            profiles: Profiles::All,
+            proxies: Proxies::All,
+            folders_tags: true,
+            bookmarks: true,
+            extensions: true,
+            automation: true,
+        }
+    }
+}
+
 /// What was last synced of one thing: the server's revision, a digest of it as
 /// it is here, and an extension's package revision and the files it holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -22,6 +22,16 @@ pub struct TeamMember {
     pub epoch: u64,
     #[serde(default)]
     pub last_seen_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub has_password: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AdminAccountInfo {
+    pub username: String,
+    pub has_password: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -180,13 +190,67 @@ pub async fn overview(team_id: &str) -> Result<TeamOverview> {
     Ok(TeamOverview { team, members, folders, profiles, grants })
 }
 
-pub async fn member_create(team_id: &str, name: &str) -> Result<CreatedMember> {
+pub async fn member_create(
+    team_id: &str,
+    name: &str,
+    username: Option<&str>,
+    password: Option<&str>,
+) -> Result<CreatedMember> {
     let (c, server) = admin(team_id)?;
-    let body = json!({ "name": name });
+    let mut body = json!({ "name": name });
+    if let Some(u) = username.map(str::trim).filter(|s| !s.is_empty()) {
+        body["username"] = json!(u);
+    }
+    if let Some(p) = password.filter(|s| !s.is_empty()) {
+        body["password"] = json!(p);
+    }
     let made = c.json::<WithToken>(Method::POST, "/admin/members", Some(&body));
     let (made, base) = tokio::join!(made, invite_base(&c, &server));
     let made = made?;
     Ok(CreatedMember { invite: invite_from(&base, &made.token), member: made.member })
+}
+
+pub async fn member_set_credentials(
+    team_id: &str,
+    member_id: &str,
+    name: Option<&str>,
+    username: Option<&str>,
+    password: Option<&str>,
+) -> Result<TeamMember> {
+    let (c, _) = admin(team_id)?;
+    let path = format!("{}/credentials", member_path(member_id)?);
+    let mut body = json!({});
+    if let Some(n) = name {
+        body["name"] = json!(n);
+    }
+    if let Some(u) = username {
+        body["username"] = json!(u);
+    }
+    if let Some(p) = password.filter(|s| !s.is_empty()) {
+        body["password"] = json!(p);
+    }
+    Ok(c.json(Method::PUT, &path, Some(&body)).await?)
+}
+
+pub async fn admin_account_get(team_id: &str) -> Result<AdminAccountInfo> {
+    let (c, _) = admin(team_id)?;
+    Ok(c.get("/admin/account").await?)
+}
+
+pub async fn admin_account_update(
+    team_id: &str,
+    username: Option<&str>,
+    new_password: Option<&str>,
+) -> Result<AdminAccountInfo> {
+    let (c, _) = admin(team_id)?;
+    let mut body = json!({});
+    if let Some(u) = username.map(str::trim).filter(|s| !s.is_empty()) {
+        body["username"] = json!(u);
+    }
+    if let Some(p) = new_password.filter(|s| !s.is_empty()) {
+        body["new_password"] = json!(p);
+    }
+    Ok(c.json(Method::PATCH, "/admin/account", Some(&body)).await?)
 }
 
 pub async fn member_set_active(team_id: &str, member_id: &str, active: bool) -> Result<TeamMember> {
@@ -506,13 +570,13 @@ mod tests {
     #[tokio::test]
     async fn a_member_is_made_switched_off_given_a_new_token_and_removed() {
         let t = Team::new().await;
-        let made = member_create(&t.id, "  Dana  ").await.unwrap();
+        let made = member_create(&t.id, "  Dana  ", None, None).await.unwrap();
         assert_eq!((made.member.name.as_str(), made.member.active, made.member.last_seen_at), ("Dana", true, None));
         let (server, token) = made.invite.split_once('#').unwrap();
         assert_eq!(server, t.srv.url);
         let me: Value = t.as_member(token).get("/me").await.unwrap();
         assert_eq!(me["member"]["id"], made.member.id.as_str());
-        says(member_create(&t.id, " ").await, "a member needs a name");
+        says(member_create(&t.id, " ", None, None).await, "a member needs a name");
 
         let id = made.member.id.clone();
         let off = member_set_active(&t.id, &id, false).await.unwrap();
@@ -634,7 +698,7 @@ mod tests {
         team::join(&t.srv.url, &vera.token).await.unwrap();
         let only = "only the team's admin can do that";
         says(overview(&t.id).await, only);
-        says(member_create(&t.id, "Ivan").await, only);
+        says(member_create(&t.id, "Ivan", None, None).await, only);
         says(member_set_active(&t.id, &vera.id, false).await, only);
         says(member_delete(&t.id, &vera.id).await, only);
         says(member_reissue(&t.id, &vera.id).await, only);
@@ -723,7 +787,7 @@ mod tests {
         // Joined by an address only this computer reaches, as on the server's own machine.
         team::join(&srv.url, &srv.admin_token).await.unwrap();
         let id = srv.server.team_id().to_string();
-        let made = member_create(&id, "Dana").await.unwrap();
+        let made = member_create(&id, "Dana", None, None).await.unwrap();
         assert!(made.invite.starts_with("https://team.example.com#stm_"), "{}", made.invite);
         let again = member_reissue(&id, &made.member.id).await.unwrap();
         assert!(again.invite.starts_with("https://team.example.com#stm_"), "{}", again.invite);

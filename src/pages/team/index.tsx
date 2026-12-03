@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, CopyButton, DataList, EmptyState, IconButton, Tooltip, cn, useLatched } from "@proxyshard/shardx-ui-kit";
 import { HeaderMenu, PageBody, PageHeader } from "../../widgets/PageHeader";
-import { AddIcon, EditIcon, FolderIcon, RenameIcon, SpaceTeamIcon } from "../../shared/icons";
+import { AddIcon, EditIcon, FolderIcon, KeyIcon, RenameIcon, SpaceTeamIcon } from "../../shared/icons";
 import { t as tNow, useT } from "../../shared/i18n";
 import { clip } from "../../shared/lib/clipboard";
 import { focusIsLost, listStop, pageTitle } from "../../shared/lib/focus";
@@ -20,13 +20,17 @@ import {
   RightsGrid, TEAM_ACTIONS, TeamFolderGlyph, actionName, summarize, teamError, useTeamAdmin,
   type Grant, type Preset, type RightsRow, type TeamFolder, type TeamMember, type TeamProfileRef,
 } from "../../entities/team";
-import { AddMemberDialog, NewInviteDialog, RenameTeamDialog, RightsDialog, RunConfirmDialog, TeamFolderDialog, useTeamAsk } from "../../features/team-admin";
+import {
+  AddMemberDialog, AdminAccountDialog, MemberCredentialsDialog, NewInviteDialog, RenameTeamDialog, RightsDialog, RunConfirmDialog, TeamFolderDialog, useTeamAsk,
+} from "../../features/team-admin";
 import { useCreateTeam } from "../../features/create-team";
 import { useJoinTeam } from "../../features/join-team";
 
 type Dialog =
   | { kind: "add" }
   | { kind: "rename" }
+  | { kind: "adminAccount" }
+  | { kind: "credentials"; member: TeamMember }
   | { kind: "rights"; member: TeamMember }
   | { kind: "invite"; member: TeamMember }
   | { kind: "remove"; member: TeamMember }
@@ -73,8 +77,14 @@ function accessText(t: Tr, grants: Grant[], profiles: TeamProfileRef[]): string 
 // content and are the person's to size, move and sort, as every list's are.
 const MEMBER_COLUMNS: readonly ListColumnDef<MemberColumn, MemberItem>[] = [
   {
-    id: "name", title: (t) => t("team.colMember"), need: 160, min: 120, max: 400, shown: true, hideable: false, movable: false,
-    text: (m) => m.name, compare: (a, b) => a.name.localeCompare(b.name),
+    id: "name", title: (t) => t("team.colMember"), need: 180, min: 120, max: 420, shown: true, hideable: false, movable: false,
+    text: (m) => (m.username ? `${m.name} @${m.username}` : m.name), compare: (a, b) => a.name.localeCompare(b.name),
+    cell: (m) => (
+      <span className="flex min-w-0 items-baseline gap-1.5">
+        <Tooltip content={m.name} whenTruncated><span className="min-w-0 truncate">{m.name}</span></Tooltip>
+        {m.username && <span className="shrink-0 text-secondary text-text-soft-400">@{m.username}</span>}
+      </span>
+    ),
   },
   {
     id: "status", title: (t) => t("team.colStatus"), need: 96, min: 80, max: 200, shown: true, hideable: true, movable: true,
@@ -155,7 +165,7 @@ function ServerFact({ server }: { server: string }) {
 export function TeamPage() {
   const t = useT();
   const st = useSpace((s) => s.state);
-  const team = activeTeam(st);
+  const team = activeTeam(st) ?? st?.teams.find((x) => x.admin && !x.revoked && !x.needs_invite) ?? null;
   if (!team) {
     // Already in a team: the way back to it first.
     const joined = st?.teams.find((x) => !x.revoked && !x.needs_invite);
@@ -258,7 +268,10 @@ function TeamView({ team }: { team: TeamLink }) {
             <Button variant="primary" mode="filled" size="xsmall" leftIcon={<AddIcon className="size-3.5" />} onClick={() => open({ kind: "add" })}>
               {t("team.addMember")}
             </Button>
-            <HeaderMenu items={[{ label: t("team.renameItem"), icon: <RenameIcon className="size-3.5" />, onSelect: () => openFromMenu({ kind: "rename" }) }]} />
+            <HeaderMenu items={[
+              { label: t("team.adminAccountItem"), icon: <KeyIcon className="size-3.5" />, onSelect: () => openFromMenu({ kind: "adminAccount" }) },
+              { label: t("team.renameItem"), icon: <RenameIcon className="size-3.5" />, onSelect: () => openFromMenu({ kind: "rename" }) },
+            ]} />
           </>
         ) : undefined}
       />
@@ -295,9 +308,12 @@ function TeamView({ team }: { team: TeamLink }) {
           key={life.session}
           open={dialog != null}
           onClose={close}
+          server={team.server}
           onRights={(m) => open({ kind: "rights", member: m }, memberBack(m))}
         />
       )}
+      {life.mounted && shown?.kind === "adminAccount" && <AdminAccountDialog key={life.session} open={dialog != null} onClose={close} />}
+      {life.mounted && shown?.kind === "credentials" && <MemberCredentialsDialog key={life.session} member={shown.member} open={dialog != null} onClose={close} />}
       {life.mounted && shown?.kind === "rename" && <RenameTeamDialog key={life.session} current={name} open={dialog != null} onClose={close} />}
       {life.mounted && shown?.kind === "rights" && <RightsDialog key={life.session} member={shown.member} open={dialog != null} onClose={close} />}
       {life.mounted && shown?.kind === "invite" && <NewInviteDialog key={life.session} member={shown.member} open={dialog != null} onClose={close} />}
@@ -429,6 +445,7 @@ function MembersSection({ members, grants, profiles, onDialog }: {
         )}
         menuItems={(m) => [
           { label: t("team.rights"), onSelect: () => onDialog({ kind: "rights", member: m }, true) },
+          { label: t("team.editCredentials"), icon: <KeyIcon className="size-3.5" />, onSelect: () => onDialog({ kind: "credentials", member: m }, true) },
           { label: m.active ? t("team.switchOff") : t("team.switchOn"), onSelect: () => void toggle(m) },
           { label: t("team.newInvite"), onSelect: () => onDialog({ kind: "invite", member: m }, true) },
           { type: "separator" },

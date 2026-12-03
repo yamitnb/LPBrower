@@ -25,6 +25,9 @@ const KNOWN: ReadonlyArray<readonly [RegExp, () => string]> = [
   [/\ba name or label is too long\b/i, () => t("team.errTooLong")],
   [/^not allowed$|\bonly the team.s admin\b/i, () => t("team.errNotAdmin")],
   [/^no such thing$/i, () => t("team.errGone")],
+  [/\bthat username is already taken\b/i, () => t("account.errUsernameTaken")],
+  [/\ba password must be at least 6 characters\b/i, () => t("account.errPasswordShort")],
+  [/\ba username must be 2 to 64 characters\b|\ba username may only contain\b/i, () => t("account.errBadUsername")],
 ];
 
 const TAG_TAKEN = new RegExp(`^${TEAM_REFUSALS.trashTagTaken("(.+)")}$`);

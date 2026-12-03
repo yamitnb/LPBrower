@@ -1018,6 +1018,205 @@ export const handlers: Record<string, Handler> = {
   // A team keeps no trash here: emptying it empties nothing (space/mod.rs trash::empty).
   trash_empty: (_a, ctx) => { if (teamInUse(ctx.state)) return 0; const n = ctx.state.trash.length; ctx.state.trash = []; ctx.state.trashed = {}; ctx.state.trashedAt = {}; ctx.save(); return n; },
 
+  // ---- Account authentication & workspace isolation (account.rs) --------------
+  account_state: (_a, { state }) => {
+    const signedOut = Boolean((window as { __shardxMockSignedOut?: boolean }).__shardxMockSignedOut);
+    const acc = state.account ?? {
+      session: signedOut ? null : {
+        server: "https://lpbrowser-sync.msngan.workers.dev",
+        team_id: "lpbrowser-cloud",
+        team_name: "LPBrowser Cloud",
+        user_id: "admin",
+        username: "admin",
+        display_name: "Administrator",
+        admin: true,
+        workspace_key: "",
+      },
+      last_server: "https://lpbrowser-sync.msngan.workers.dev",
+      last_username: "admin",
+      password: "admin123",
+    };
+    state.account = acc;
+    return {
+      session: acc.session,
+      last_server: acc.last_server,
+      last_username: acc.last_username,
+      session_lost_reason: null,
+      has_legacy_local_data: false,
+    };
+  },
+  account_login: async ({ server, username, password }, ctx) => {
+    await sleep(200);
+    const srv = String(server ?? "").trim() || "https://brower.phamlam.io.vn";
+    const user = String(username ?? "").trim().toLowerCase();
+    const pwd = String(password ?? "");
+    if (!user || !pwd) throw "auth_invalid_credentials";
+    const expectedPwd = ctx.state.account?.password ?? "admin123";
+    if (pwd !== expectedPwd && pwd.length < 6) throw "auth_invalid_credentials";
+    const admin = user === "admin";
+    (window as { __shardxMockSignedOut?: boolean }).__shardxMockSignedOut = false;
+    ctx.state.account = {
+      session: {
+        server: srv,
+        team_id: "lpbrowser-cloud",
+        team_name: "LPBrowser Cloud",
+        user_id: admin ? "admin" : `usr_${user}`,
+        username: user,
+        display_name: admin ? "Administrator" : user,
+        admin,
+        workspace_key: `acct_${user}`,
+      },
+      last_server: srv,
+      last_username: user,
+      password: pwd,
+      views: ctx.state.account?.views,
+    };
+    ctx.save();
+    const out = handlers.account_state({}, ctx);
+    ctx.emit("account-changed", out);
+    return out;
+  },
+  account_admin_users_list: (_a, { state }) =>
+    ((state as { managedUsers?: unknown[] }).managedUsers ?? []),
+  account_admin_user_create: ({ name, username, email, expiresAt, maxProfiles, note }, ctx) => {
+    const cleanUser = String(username || email || "user").trim();
+    const cleanEmail = email ? String(email).trim() : null;
+    const item = {
+      id: `usr_${newId().slice(0, 8)}`,
+      name: String(name || cleanUser),
+      username: cleanUser,
+      email: cleanEmail,
+      active: true,
+      expires_at: typeof expiresAt === "number" && expiresAt > 0 ? expiresAt : null,
+      max_profiles: typeof maxProfiles === "number" && maxProfiles > 0 ? maxProfiles : 0,
+      note: note ? String(note) : "",
+      created_at: Math.floor(Date.now() / 1000),
+      last_seen_at: null,
+      has_password: true,
+      profile_count: 0,
+      device_count: 0,
+    };
+    const holder = ctx.state as { managedUsers?: typeof item[] };
+    holder.managedUsers = [item, ...(holder.managedUsers ?? [])];
+    ctx.save();
+    return item;
+  },
+  account_admin_user_update: (
+    { userId, name, username, email, expiresAt, clearExpiry, maxProfiles, note },
+    ctx,
+  ) => {
+    const holder = ctx.state as { managedUsers?: Record<string, any>[] };
+    const list = (holder.managedUsers ??= []);
+    const existing = list.find((u) => u.id === String(userId));
+    const updated = {
+      id: String(userId),
+      name: String(name ?? existing?.name ?? username ?? "User"),
+      username: String(username ?? existing?.username ?? "user"),
+      email: email !== null && email !== undefined ? (String(email).trim() || null) : (existing?.email ?? null),
+      active: existing?.active ?? true,
+      expires_at: clearExpiry
+        ? null
+        : typeof expiresAt === "number" && expiresAt > 0
+          ? expiresAt
+          : (existing?.expires_at ?? null),
+      max_profiles:
+        typeof maxProfiles === "number" ? Math.max(0, maxProfiles) : (existing?.max_profiles ?? 0),
+      note: note !== null && note !== undefined ? String(note) : (existing?.note ?? ""),
+      created_at: existing?.created_at ?? Math.floor(Date.now() / 1000),
+      last_seen_at: existing?.last_seen_at ?? null,
+      has_password: true,
+      profile_count: existing?.profile_count ?? 0,
+      device_count: existing?.device_count ?? 0,
+    };
+    holder.managedUsers = existing
+      ? list.map((u) => (u.id === String(userId) ? updated : u))
+      : [updated, ...list];
+    ctx.save();
+    return updated;
+  },
+  account_admin_user_set_active: ({ userId, active }, ctx) => {
+    const holder = ctx.state as { managedUsers?: Record<string, any>[] };
+    const list = (holder.managedUsers ??= []);
+    const existing = list.find((u) => u.id === String(userId));
+    const updated = {
+      ...(existing ?? {
+        id: String(userId),
+        name: "User",
+        username: "user",
+        email: null,
+        expires_at: null,
+        max_profiles: 0,
+        note: "",
+        created_at: Math.floor(Date.now() / 1000),
+        last_seen_at: null,
+        has_password: true,
+        profile_count: 0,
+        device_count: 0,
+      }),
+      active: Boolean(active),
+    };
+    holder.managedUsers = existing
+      ? list.map((u) => (u.id === String(userId) ? updated : u))
+      : [updated, ...list];
+    ctx.save();
+    return updated;
+  },
+  account_admin_user_delete: ({ userId }, ctx) => {
+    const holder = ctx.state as { managedUsers?: { id: string }[] };
+    holder.managedUsers = (holder.managedUsers ?? []).filter((u) => u.id !== String(userId));
+    ctx.save();
+    return null;
+  },
+  account_admin_self_get: (_a, { state }) => ({
+    username: state.account?.session?.username ?? "admin",
+    email: (state.account?.session as { email?: string | null } | null)?.email ?? null,
+    has_password: true,
+  }),
+  account_admin_self_update: ({ username, email }, ctx) => {
+    const sess = ctx.state.account?.session as
+      | { username: string; email?: string | null }
+      | null
+      | undefined;
+    const nextUser = String(username || sess?.username || "admin");
+    const nextEmail =
+      email !== null && email !== undefined
+        ? String(email).trim() || null
+        : (sess?.email ?? null);
+    if (sess) {
+      sess.username = nextUser;
+      sess.email = nextEmail;
+    }
+    ctx.save();
+    return { username: nextUser, email: nextEmail, has_password: true };
+  },
+  account_logout: async (_a, ctx) => {
+    await sleep(100);
+    (window as { __shardxMockSignedOut?: boolean }).__shardxMockSignedOut = true;
+    if (ctx.state.account) ctx.state.account.session = null;
+    ctx.save();
+    const out = handlers.account_state({}, ctx);
+    ctx.emit("account-changed", out);
+    return out;
+  },
+  account_change_password: async ({ currentPassword, newPassword }, ctx) => {
+    await sleep(150);
+    if (!ctx.state.account?.session) throw "not signed in";
+    if (String(currentPassword ?? "") !== ctx.state.account.password) throw "auth_invalid_credentials";
+    if (String(newPassword ?? "").length < 6) throw "a password must be at least 6 characters";
+    ctx.state.account.password = String(newPassword);
+    ctx.save();
+    return null;
+  },
+  account_sync_views: ({ views }, ctx) => {
+    if (ctx.state.account) {
+      ctx.state.account.views = views;
+      ctx.save();
+    }
+    return null;
+  },
+  account_get_views: (_a, { state }) => state.account?.views ?? null,
+  account_import_legacy: () => 0,
+
   // ---- Spaces and teams (team.rs) ---------------------------------------------
   space_state: (_a, { state }) => spaceState(state),
   space_set: ({ space }, ctx) => {

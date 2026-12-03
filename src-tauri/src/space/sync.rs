@@ -624,6 +624,55 @@ fn note_failure(e: &TeamError) {
     }
 }
 
+/// Connect account-based full automatic cloud sync (`Profiles::All`, `Proxies::All`)
+/// and run an initial sync pass so the user's profiles are ready immediately after login.
+pub async fn activate_account_sync() -> Result<SyncState> {
+    {
+        let mut r = run();
+        *r = Run::default();
+    }
+    if book::read().generation.is_empty() {
+        book::change(|b| {
+            b.kinds = Kinds::all();
+            b.removed = false;
+        })?;
+    }
+    if let Ok(c) = client() {
+        if let Err(e) = cycle::first_contact(&c).await {
+            note_failure(&e);
+        } else {
+            // Ensure full sync is on unless explicitly configured otherwise on server.
+            let _ = tokio::time::timeout(Duration::from_secs(15), cycle::run_once()).await;
+        }
+    }
+    let st = changed();
+    rows_changed(&["profiles", "proxies", "folders", "tags", "bookmarks", "extensions", "automation"]);
+    nudge();
+    Ok(st)
+}
+
+/// Flush pending local changes and dirty sessions to the sync server before signing out.
+pub async fn flush_for_logout() {
+    if crate::team::sync_place().is_none() {
+        return;
+    }
+    let _ = tokio::time::timeout(Duration::from_secs(15), cycle::run_once()).await;
+}
+
+/// Mark a local profile's browser session as dirty (e.g. after importing cookies or legacy data)
+/// so its session archive is uploaded on the next sync cycle.
+pub fn note_session_dirty(id: &str) {
+    let _ = book::change(|b| {
+        b.sessions.entry(id.to_string()).or_default().dirty = true;
+    });
+    nudge();
+}
+
+/// Reset in-memory sync runtime state when switching accounts.
+pub fn reset_runtime() {
+    *run() = Run::default();
+}
+
 /// Delete all data: what sync keeps here goes, the token with `teams.json`.
 pub fn forget_local() -> Result<()> {
     book::forget()?;

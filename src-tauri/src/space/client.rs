@@ -58,7 +58,199 @@ pub struct TeamClient {
     trust: tokio::sync::OnceCell<()>,
 }
 
+/// Account identity returned by `POST /auth/login`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct LoginAccount {
+    pub id: String,
+    pub username: String,
+    #[serde(default)]
+    pub email: Option<String>,
+    pub name: String,
+    pub admin: bool,
+    #[serde(default)]
+    pub expires_at: Option<u64>,
+    #[serde(default)]
+    pub max_profiles: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct LoginTeam {
+    pub id: String,
+    pub name: String,
+}
+
+/// Marker saved in `perm_key` when a server speaks native WebPKI HTTPS + WSS
+/// (e.g. Cloudflare Workers) rather than inner `shardx-tls/1` framing.
+pub const NATIVE_HTTPS_KEY: &str = "native-https";
+
+/// Verified login session returned by `TeamClient::login`.
+pub struct LoginSession {
+    pub token: String,
+    pub perm_key: String,
+    pub account: LoginAccount,
+    pub team: LoginTeam,
+}
+
+#[derive(Deserialize)]
+struct WireLogin {
+    token: String,
+    perm_key: String,
+    #[serde(default)]
+    proof: Option<String>,
+    account: LoginAccount,
+    team: LoginTeam,
+}
+
 impl TeamClient {
+    /// Authenticate with `username` and `password`.
+    /// For `https://` endpoints (such as Cloudflare Workers), tries native WebPKI TLS 1.3 first
+    /// and falls back to `team-wire` (`Upgrade: shardx-tls/1`) only if a self-hosted server asks (`426`).
+    pub async fn login(
+        base: &str,
+        username: &str,
+        password: &str,
+        device_id: &str,
+    ) -> Result<LoginSession, TeamError> {
+        let trimmed = base.trim_end_matches('/');
+        if trimmed.starts_with("https://") {
+            match Self::login_native_https(trimmed, username, password, device_id).await {
+                Ok(Some(sess)) => return Ok(sess),
+                Ok(None) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Self::login_team_wire(trimmed, username, password, device_id).await
+    }
+
+    /// Attempt `POST /auth/login` over standard WebPKI HTTPS. Returns `Ok(None)` only when
+    /// a `team-wire` server behind a TLS forwarder answers `426 Upgrade Required`.
+    async fn login_native_https(
+        base: &str,
+        username: &str,
+        password: &str,
+        device_id: &str,
+    ) -> Result<Option<LoginSession>, TeamError> {
+        let c = TeamClient::reaching_native_https(base, "", device_id);
+        let payload = serde_json::to_vec(&serde_json::json!({
+            "username": username,
+            "password": password,
+        }))
+        .unwrap_or_default();
+        let mut req = hyper::Request::builder()
+            .method(Method::POST)
+            .uri(format!("{}/auth/login", c.base));
+        {
+            let h = req.headers_mut().expect("a request being built");
+            h.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            if let Ok(v) = HeaderValue::from_str(&c.device_id) {
+                h.insert("x-device-id", v);
+            }
+            if let Ok(name) = HeaderValue::from_bytes(c.device_name.as_bytes()) {
+                h.insert("x-device-name", name);
+            }
+        }
+        let req = req
+            .body(full(payload))
+            .map_err(|_| TeamError::Garbled(format!("{} is not a server address", c.base)))?;
+        let answer = async {
+            let resp = c.send(req).await?;
+            let status = resp.status().as_u16();
+            Ok::<_, TeamError>((status, c.body(resp, REFUSAL_MAX).await?))
+        };
+        let (status, bytes) = tokio::time::timeout(CALL_TIMEOUT, answer)
+            .await
+            .map_err(|_| no_answer())??;
+        if status == 426 {
+            return Ok(None);
+        }
+        if !(200..300).contains(&status) {
+            return Err(TeamError::Refused(Box::new(Refusal::read(status, &bytes))));
+        }
+        let wire: WireLogin = serde_json::from_slice(&bytes)
+            .map_err(|_| TeamError::Garbled(format!("{} did not answer as an LPBrowser server", c.base)))?;
+        if wire.perm_key != NATIVE_HTTPS_KEY {
+            return Err(TeamError::Garbled(format!(
+                "{} did not confirm native HTTPS transport",
+                c.base
+            )));
+        }
+        Ok(Some(LoginSession {
+            token: wire.token,
+            perm_key: wire.perm_key,
+            account: wire.account,
+            team: wire.team,
+        }))
+    }
+
+    async fn login_team_wire(
+        base: &str,
+        username: &str,
+        password: &str,
+        device_id: &str,
+    ) -> Result<LoginSession, TeamError> {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+        let c = TeamClient::reaching(base, "", device_id, None);
+        let challenge = team_wire::challenge();
+        let challenge_b64 = URL_SAFE_NO_PAD.encode(challenge);
+        let payload = serde_json::to_vec(&serde_json::json!({
+            "username": username,
+            "password": password,
+            "challenge": challenge_b64,
+        }))
+        .unwrap_or_default();
+        let mut req = hyper::Request::builder()
+            .method(Method::POST)
+            .uri(format!("{}/auth/login", c.base));
+        {
+            let h = req.headers_mut().expect("a request being built");
+            h.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            if let Ok(v) = HeaderValue::from_str(&c.device_id) {
+                h.insert("x-device-id", v);
+            }
+            if let Ok(name) = HeaderValue::from_bytes(c.device_name.as_bytes()) {
+                h.insert("x-device-name", name);
+            }
+        }
+        let req = req
+            .body(full(payload))
+            .map_err(|_| TeamError::Garbled(format!("{} is not a server address", c.base)))?;
+        let answer = async {
+            let resp = c.send(req).await?;
+            let status = resp.status().as_u16();
+            Ok::<_, TeamError>((status, c.body(resp, REFUSAL_MAX).await?))
+        };
+        let (status, bytes) = tokio::time::timeout(CALL_TIMEOUT, answer)
+            .await
+            .map_err(|_| no_answer())??;
+        if !(200..300).contains(&status) {
+            return Err(TeamError::Refused(Box::new(Refusal::read(status, &bytes))));
+        }
+        let wire: WireLogin = serde_json::from_slice(&bytes)
+            .map_err(|_| TeamError::Garbled(format!("{} did not answer as an LPBrowser server", c.base)))?;
+        let unproven = || {
+            TeamError::Garbled(format!(
+                "{} could not prove its server identity during login",
+                c.base
+            ))
+        };
+        let shown_key = c.link.pin.key().ok_or_else(unproven)?;
+        if team_wire::key_text(&shown_key) != wire.perm_key {
+            return Err(unproven());
+        }
+        let proof = wire.proof.ok_or_else(unproven)?;
+        let vouched = team_wire::Vouched { proof };
+        if !vouched.holds(&wire.token, &challenge, &shown_key) {
+            return Err(unproven());
+        }
+        remember(&c.base, LinkKey::Wire(shown_key), c.link);
+        Ok(LoginSession {
+            token: wire.token,
+            perm_key: wire.perm_key,
+            account: wire.account,
+            team: wire.team,
+        })
+    }
+
     /// A client for a server and token not saved yet: joining. The server's
     /// key is learned, and proven against the token before the token is sent.
     pub fn new(base: &str, token: &str, device_id: &str) -> Result<Self, TeamError> {
@@ -81,10 +273,29 @@ impl TeamClient {
         }
     }
 
+    fn reaching_native_https(base: &str, token: &str, device_id: &str) -> Self {
+        let base = base.trim_end_matches('/').to_string();
+        TeamClient {
+            team_id: None,
+            link: link_native_https(&base),
+            base,
+            token: token.to_string(),
+            device_id: device_id.to_string(),
+            device_name: crate::team::device_name(),
+            report_lost: false,
+            for_sync: false,
+            trust: tokio::sync::OnceCell::new_with(Some(())),
+        }
+    }
+
     /// The client for a team this launcher has joined, held to the key kept for it.
     pub fn for_team(team_id: &str) -> anyhow::Result<Self> {
         let reach = crate::team::reach(team_id)?;
-        let mut c = TeamClient::reaching(&reach.server, &reach.token, &reach.device_id, team_wire::key_from_text(&reach.key));
+        let mut c = if reach.key == NATIVE_HTTPS_KEY && reach.server.starts_with("https://") {
+            TeamClient::reaching_native_https(&reach.server, &reach.token, &reach.device_id)
+        } else {
+            TeamClient::reaching(&reach.server, &reach.token, &reach.device_id, team_wire::key_from_text(&reach.key))
+        };
         c.team_id = Some(team_id.to_string());
         // A reaper leaves a lost token to the launcher: it writes nothing of the team's.
         c.report_lost = !super::reap::in_reaper();
@@ -96,7 +307,11 @@ impl TeamClient {
     pub fn for_sync() -> anyhow::Result<Self> {
         let reach = crate::team::sync_reach()?;
         let place = crate::team::sync_place().ok_or_else(|| anyhow::anyhow!(super::sync::NOT_CONNECTED))?;
-        let mut c = TeamClient::reaching(&reach.server, &reach.token, &reach.device_id, team_wire::key_from_text(&reach.key));
+        let mut c = if reach.key == NATIVE_HTTPS_KEY && reach.server.starts_with("https://") {
+            TeamClient::reaching_native_https(&reach.server, &reach.token, &reach.device_id)
+        } else {
+            TeamClient::reaching(&reach.server, &reach.token, &reach.device_id, team_wire::key_from_text(&reach.key))
+        };
         c.team_id = Some(place.team_id);
         c.for_sync = true;
         Ok(c)
@@ -121,7 +336,15 @@ impl TeamClient {
 
     /// The key the server proved itself with, as a launcher keeps it; None before the first answer.
     pub fn server_key(&self) -> Option<String> {
+        if self.link.native_https {
+            return Some(NATIVE_HTTPS_KEY.to_string());
+        }
         self.trust.initialized().then(|| self.link.pin.key().map(|k| team_wire::key_text(&k))).flatten()
+    }
+
+    /// Still the active personal sync server & token.
+    pub fn is_current_sync(&self) -> bool {
+        crate::team::sync_matches(&self.base, &self.token)
     }
 
     /// Still the address and token saved for its team: not left, nor joined again.
@@ -226,7 +449,7 @@ impl TeamClient {
         if status != 200 || !vouched.holds(&self.token, &challenge, &key) {
             return Err(unproven());
         }
-        remember(&self.base, key, self.link.clone());
+        remember(&self.base, LinkKey::Wire(key), self.link.clone());
         if self.for_sync {
             crate::team::sync_key_learned(&self.base, &self.token, &team_wire::key_text(&key));
         }
@@ -289,7 +512,7 @@ impl TeamClient {
         use tower_service::Service;
         self.trusted().await?;
         let uri: hyper::Uri = self.base.parse().map_err(|_| TeamError::Garbled("not an address".into()))?;
-        let mut wire = Wire { pin: self.link.pin.clone() };
+        let mut wire = Wire { native_https: self.link.native_https, pin: self.link.pin.clone() };
         let secure = wire.call(uri).await.map_err(|e| self.failed(&e, true))?;
         Ok(secure.0.into_inner())
     }
@@ -582,16 +805,23 @@ const FRONT_MAX: usize = 64 * 1024;
 /// How long a session download may stall between pieces.
 const BODY_IDLE: Duration = Duration::from_secs(60);
 
-/// The connections to one server, every one held to one key.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum LinkKey {
+    NativeHttps,
+    Wire(team_wire::Key),
+}
+
+/// The connections to one server, every one held to one key (or WebPKI HTTPS).
 #[derive(Clone)]
 struct Link {
     http: Client<Wire, Body>,
     pin: Arc<team_wire::Pin>,
+    native_https: bool,
 }
 
 /// Links by address and key, kept so a call need not open and switch a connection again.
-fn links() -> &'static Mutex<HashMap<(String, team_wire::Key), Link>> {
-    static LINKS: OnceLock<Mutex<HashMap<(String, team_wire::Key), Link>>> = OnceLock::new();
+fn links() -> &'static Mutex<HashMap<(String, LinkKey), Link>> {
+    static LINKS: OnceLock<Mutex<HashMap<(String, LinkKey), Link>>> = OnceLock::new();
     LINKS.get_or_init(Default::default)
 }
 
@@ -599,7 +829,7 @@ fn links() -> &'static Mutex<HashMap<(String, team_wire::Key), Link>> {
 /// meant for the team goes to another address. No key yet: a link of its own.
 fn link(base: &str, key: Option<team_wire::Key>) -> Link {
     if let Some(k) = key {
-        if let Some(l) = links().lock().unwrap_or_else(|e| e.into_inner()).get(&(base.to_owned(), k)) {
+        if let Some(l) = links().lock().unwrap_or_else(|e| e.into_inner()).get(&(base.to_owned(), LinkKey::Wire(k))) {
             return l.clone();
         }
     }
@@ -607,22 +837,37 @@ fn link(base: &str, key: Option<team_wire::Key>) -> Link {
     let http = Client::builder(TokioExecutor::new())
         .pool_idle_timeout(POOL_IDLE)
         .pool_timer(TokioTimer::new())
-        .build(Wire { pin: pin.clone() });
-    let l = Link { http, pin };
+        .build(Wire { native_https: false, pin: pin.clone() });
+    let l = Link { http, pin, native_https: false };
     if let Some(k) = key {
-        remember(base, k, l.clone());
+        remember(base, LinkKey::Wire(k), l.clone());
     }
     l
 }
 
+fn link_native_https(base: &str) -> Link {
+    if let Some(l) = links().lock().unwrap_or_else(|e| e.into_inner()).get(&(base.to_owned(), LinkKey::NativeHttps)) {
+        return l.clone();
+    }
+    let pin = team_wire::Pin::learn();
+    let http = Client::builder(TokioExecutor::new())
+        .pool_idle_timeout(POOL_IDLE)
+        .pool_timer(TokioTimer::new())
+        .build(Wire { native_https: true, pin: pin.clone() });
+    let l = Link { http, pin, native_https: true };
+    remember(base, LinkKey::NativeHttps, l.clone());
+    l
+}
+
 /// A link whose key is known now, kept for the clients after this one.
-fn remember(base: &str, key: team_wire::Key, l: Link) {
+fn remember(base: &str, key: LinkKey, l: Link) {
     links().lock().unwrap_or_else(|e| e.into_inner()).entry((base.to_owned(), key)).or_insert(l);
 }
 
-/// Opens a connection the way [`team_wire`] says: connect, ask to switch, TLS.
+/// Opens a connection via native WebPKI HTTPS or [`team_wire`] inner TLS.
 #[derive(Clone)]
 struct Wire {
+    native_https: bool,
     pin: Arc<team_wire::Pin>,
 }
 
@@ -636,14 +881,14 @@ impl tower_service::Service<hyper::Uri> for Wire {
     }
 
     fn call(&mut self, uri: hyper::Uri) -> Self::Future {
-        Box::pin(open(uri, self.pin.clone()))
+        Box::pin(open(uri, self.native_https, self.pin.clone()))
     }
 }
 
 trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 
-async fn open(uri: hyper::Uri, pin: Arc<team_wire::Pin>) -> std::io::Result<Secure> {
+async fn open(uri: hyper::Uri, native_https: bool, pin: Arc<team_wire::Pin>) -> std::io::Result<Secure> {
     use std::io::{Error, ErrorKind};
     let https = uri.scheme_str() == Some("https");
     let authority = uri.authority().ok_or_else(|| Error::new(ErrorKind::InvalidInput, "no host"))?.to_string();
@@ -655,6 +900,18 @@ async fn open(uri: hyper::Uri, pin: Arc<team_wire::Pin>) -> std::io::Result<Secu
     let _ = tcp.set_nodelay(true);
     let name = rustls::pki_types::ServerName::try_from(host.clone())
         .unwrap_or_else(|_| rustls::pki_types::ServerName::try_from("team.invalid").expect("a name"));
+    if native_https {
+        if !https {
+            return Err(Error::other(WireFault::NoSwitch));
+        }
+        let outer = tokio::time::timeout(
+            SWITCH_TIMEOUT,
+            tokio_rustls::TlsConnector::from(outer_tls()).connect(name, tcp),
+        )
+        .await
+        .map_err(|_| Error::from(ErrorKind::TimedOut))??;
+        return Ok(Secure(TokioIo::new(Box::new(outer))));
+    }
     let switched = async {
         // https is somebody's proxy in front of the server: through its TLS first.
         let mut io: Box<dyn Io> = if https {
@@ -668,7 +925,7 @@ async fn open(uri: hyper::Uri, pin: Arc<team_wire::Pin>) -> std::io::Result<Secu
         tls.connect(name, io).await.map_err(|e| if pin.saw_another() { Error::other(WireFault::OtherKey) } else { e })
     };
     let tls = tokio::time::timeout(SWITCH_TIMEOUT, switched).await.map_err(|_| Error::from(ErrorKind::TimedOut))??;
-    Ok(Secure(TokioIo::new(tls)))
+    Ok(Secure(TokioIo::new(Box::new(tls))))
 }
 
 /// Ask for the switch and read the answer's head; nothing after it is ours to read.
@@ -718,8 +975,8 @@ fn outer_tls() -> Arc<rustls::ClientConfig> {
         .clone()
 }
 
-/// A connection after the switch, as the pool holds it.
-struct Secure(TokioIo<tokio_rustls::client::TlsStream<Box<dyn Io>>>);
+/// A connection after the switch (or native HTTPS), as the pool holds it.
+struct Secure(TokioIo<Box<dyn Io>>);
 
 impl Connection for Secure {
     fn connected(&self) -> Connected {
@@ -863,6 +1120,12 @@ pub enum Code {
     TooLarge,
     /// The server never issued the token, or the member is gone; said before the server is trusted.
     UnknownToken,
+    InvalidCredentials,
+    UsernameTaken,
+    EmailTaken,
+    AccountExpired,
+    ProfileLimitReached,
+    RateLimited,
     Other(String),
 }
 
@@ -883,6 +1146,12 @@ impl Code {
             "in_trash" => Code::InTrash,
             "too_large" => Code::TooLarge,
             team_wire::UNKNOWN_TOKEN => Code::UnknownToken,
+            "invalid_credentials" => Code::InvalidCredentials,
+            "username_taken" => Code::UsernameTaken,
+            "email_taken" => Code::EmailTaken,
+            "account_expired" => Code::AccountExpired,
+            "profile_limit_reached" => Code::ProfileLimitReached,
+            "rate_limited" => Code::RateLimited,
             other => Code::Other(other.to_string()),
         }
     }
@@ -904,6 +1173,12 @@ impl Code {
             Code::InTrash => "in_trash",
             Code::TooLarge => "too_large",
             Code::UnknownToken => team_wire::UNKNOWN_TOKEN,
+            Code::InvalidCredentials => "invalid_credentials",
+            Code::UsernameTaken => "username_taken",
+            Code::EmailTaken => "email_taken",
+            Code::AccountExpired => "account_expired",
+            Code::ProfileLimitReached => "profile_limit_reached",
+            Code::RateLimited => "rate_limited",
             Code::Other(s) if s.is_empty() => "refused",
             Code::Other(s) => s,
         }
@@ -972,17 +1247,23 @@ impl TeamError {
         }
     }
 
-    /// The token stopped working: 401, 403 switched_off, or 401 token_replaced.
-    /// Acted on only once a second `GET /permission` says the same.
+    /// The token stopped working: 401, 403 switched_off/account_expired, or 401 token_replaced.
+    /// Acted on only once a second `GET /permission` (or `GET /me`) says the same.
     pub fn access_lost(&self) -> bool {
         match self {
             TeamError::Refused(r) => {
                 (r.status == 401 && r.code == Code::Unauthorized)
                     || (r.status == 403 && r.code == Code::SwitchedOff)
+                    || self.account_expired()
                     || self.token_replaced()
             }
             _ => false,
         }
+    }
+
+    /// The account license expired (`403 account_expired`).
+    pub fn account_expired(&self) -> bool {
+        matches!(self, TeamError::Refused(r) if r.status == 403 && r.code == Code::AccountExpired)
     }
 
     /// The token was re-issued: not a removal, the member needs the new invite.

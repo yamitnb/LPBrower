@@ -10,10 +10,21 @@ import { decide, mergeGrants, sortGrants } from "../../entities/team/lib/decide"
 
 /** `last_seen_at`: null until their invite is used; `epoch` moves with their rights and switch. */
 export type MockTeamMember = {
-  id: string; name: string; active: boolean; created_at: number; epoch: number; last_seen_at: number | null; grants: Grant[]; token: string;
+  id: string;
+  name: string;
+  active: boolean;
+  created_at: number;
+  epoch: number;
+  last_seen_at: number | null;
+  grants: Grant[];
+  token: string;
+  username?: string;
+  password?: string;
 };
 export type MockTeamServer = {
   name: string;
+  adminUsername?: string;
+  adminPassword?: string;
   /** The member this launcher joined as; null for the admin token. */
   me: string | null;
   members: MockTeamMember[];
@@ -112,7 +123,14 @@ function adminServer(state: MockState, teamId: unknown): MockTeamServer {
 
 // A state saved before these fields reads as the server's defaults.
 const memberOut = (m: MockTeamMember) => ({
-  id: m.id, name: m.name, active: m.active, created_at: m.created_at, epoch: m.epoch ?? 1, last_seen_at: m.last_seen_at ?? null,
+  id: m.id,
+  name: m.name,
+  active: m.active,
+  created_at: m.created_at,
+  epoch: m.epoch ?? 1,
+  last_seen_at: m.last_seen_at ?? null,
+  ...(m.username ? { username: m.username } : {}),
+  has_password: Boolean(m.password),
 });
 const folderOut = (s: MockTeamServer, f: { name: string; color: string }) => ({ ...f, profiles: s.profiles.filter((p) => p.folder === f.name).length });
 
@@ -193,14 +211,80 @@ export const teamHandlers: Record<string, Handler> = {
       grants: Object.fromEntries(s.members.map((m) => [m.id, copyRules(m.grants)])),
     };
   },
-  team_admin_member_create: ({ teamId, name }, ctx) => {
+  team_admin_member_create: ({ teamId, name, username, password }, ctx) => {
     const s = adminServer(ctx.state, teamId);
     const n = String(name ?? "").trim();
     if (!n) throw "a member needs a name";
-    const m: MockTeamMember = { id: `m-${newId()}`, name: n, active: true, created_at: nowSecs(), epoch: 1, last_seen_at: null, grants: [], token: newToken() };
+    const u = String(username ?? "").trim().toLowerCase();
+    const p = String(password ?? "");
+    if (u) {
+      if (u === (s.adminUsername ?? "admin") || s.members.some((x) => x.username === u)) {
+        throw "that username is already taken";
+      }
+      if (p.length < 6) throw "a password must be at least 6 characters";
+    }
+    const m: MockTeamMember = {
+      id: `m-${newId()}`,
+      name: n,
+      active: true,
+      created_at: nowSecs(),
+      epoch: 1,
+      last_seen_at: null,
+      grants: [],
+      token: newToken(),
+      ...(u ? { username: u, password: p } : {}),
+    };
     s.members.push(m);
     saved(ctx);
     return { member: memberOut(m), invite: inviteOf(ctx.state, String(teamId), m.token) };
+  },
+  team_admin_member_credentials: ({ teamId, memberId, name, username, password }, ctx) => {
+    const s = adminServer(ctx.state, teamId);
+    const m = member(s, memberId);
+    if (name !== undefined) {
+      const n = String(name).trim();
+      if (!n) throw "a member needs a name";
+      m.name = n;
+    }
+    if (username !== undefined) {
+      const u = String(username).trim().toLowerCase();
+      if (!u) {
+        delete m.username;
+        delete m.password;
+      } else {
+        if (u === (s.adminUsername ?? "admin") || s.members.some((x) => x.id !== m.id && x.username === u)) {
+          throw "that username is already taken";
+        }
+        m.username = u;
+      }
+    }
+    if (password !== undefined && String(password).length > 0) {
+      if (String(password).length < 6) throw "a password must be at least 6 characters";
+      m.password = String(password);
+      m.token = newToken();
+      m.last_seen_at = null;
+      m.epoch = (m.epoch ?? 1) + 1;
+    }
+    saved(ctx);
+    return memberOut(m);
+  },
+  team_admin_account_get: ({ teamId }, { state }) => {
+    const s = adminServer(state, teamId);
+    return { username: s.adminUsername ?? "admin", has_password: true };
+  },
+  team_admin_account_update: ({ teamId, username, newPassword }, ctx) => {
+    const s = adminServer(ctx.state, teamId);
+    if (username !== undefined) {
+      const u = String(username).trim().toLowerCase();
+      if (s.members.some((x) => x.username === u)) throw "that username is already taken";
+      s.adminUsername = u;
+    }
+    if (newPassword !== undefined && String(newPassword).length > 0) {
+      if (String(newPassword).length < 6) throw "a password must be at least 6 characters";
+      s.adminPassword = String(newPassword);
+    }
+    saved(ctx);
+    return { username: s.adminUsername ?? "admin", has_password: true };
   },
   team_admin_member_set_active: ({ teamId, memberId, active }, ctx) => {
     const m = member(adminServer(ctx.state, teamId), memberId);

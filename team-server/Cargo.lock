@@ -1050,6 +1050,7 @@ dependencies = [
  "hyper-util",
  "jsonwebtoken",
  "rand",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",

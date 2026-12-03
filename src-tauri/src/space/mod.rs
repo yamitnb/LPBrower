@@ -684,11 +684,12 @@ pub mod proxy {
     use super::{cache, team_now, write, CmdError, Door, Ticket};
     use anyhow::Result;
 
+    #[allow(unused_imports)]
     pub use local::{
-        cached_udp_ok, can_send_udp_directly, country_to_locale, country_to_timezone, geo_check,
-        geo_check_direct_cached, geo_check_for_launch, geo_check_via, parse_bulk, parse_single,
-        probe, probe_udp, probe_udp_for_launch, warm_direct_geo, GeoInfo, ProxyEntry, ProxyKind,
-        TestSnapshot,
+        cached_udp_ip, cached_udp_ok, can_send_udp_directly, country_to_locale,
+        country_to_timezone, geo_check, geo_check_direct_cached, geo_check_for_launch,
+        geo_check_via, parse_bulk, parse_single, probe, probe_udp, probe_udp_for_launch,
+        warm_direct_geo, GeoInfo, ProxyEntry, ProxyKind, TestSnapshot,
     };
 
     /// A team's proxies carry an address only where this member may use them.
@@ -1251,7 +1252,11 @@ pub mod cookies {
     /// The profile must be stopped: a running browser writes over the import.
     pub fn import(pass: &Granted<Cookies>, cookies: &[Cookie]) -> Result<usize> {
         let udd = super::profile::user_data_dir(pass.profile_id())?;
-        local::import(&udd, cookies)
+        let n = local::import(&udd, cookies)?;
+        if super::team_now().is_none() && n > 0 {
+            super::sync::note_session_dirty(pass.profile_id());
+        }
+        Ok(n)
     }
 }
 

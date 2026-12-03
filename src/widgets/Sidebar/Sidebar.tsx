@@ -4,6 +4,7 @@ import lpbrowserAppIcon from "../../shared/assets/lpbrowser-app-icon.png";
 import {
   FolderAddIconApp,
   FOLDER_ICON_GLYPHS,
+  IdCardIcon,
   MoreIcon,
   NavAutomationIcon,
   NavBookmarksIcon,
@@ -17,6 +18,9 @@ import {
   SidebarIcon,
   SpacePersonalIcon,
   SpaceTeamIcon,
+  SpinnerIcon,
+  SyncedIcon,
+  SyncOffIcon,
   UnfoldMoreIcon,
 } from "../../shared/icons";
 import { FOLDER_CAP, useSidebarPrefs, type GroupId } from "./prefs";
@@ -55,6 +59,11 @@ import { ViewIcon } from "../../shared/ui/ViewIcon";
 import type { ProfileMeta } from "../../entities/profile";
 import { PERSONAL, activeTeam, adminRefusal, useInTeam, useRightsChange, useSpace, type Space, type TeamLink } from "../../entities/space";
 import { teamError } from "../../entities/team";
+import { accountError, useAccount } from "../../entities/account";
+import { syncError, useSync } from "../../entities/sync";
+import { ChangePasswordDialog } from "../AccountGate";
+import { useDialogLife } from "../../shared/lib/useDialogLife";
+import { confirmLeave } from "../../shared/model/unsaved";
 import { JoinTeamHost, useJoinTeam } from "../../features/join-team";
 import { CreateTeamHost, useCreateTeam } from "../../features/create-team";
 import { useTeamTrashShown } from "../../features/team-trash";
@@ -878,6 +887,120 @@ function SpaceItem({ compact }: { compact: boolean }) {
   );
 }
 
+/** The signed-in LPBrowser account, cloud sync trigger, password change, and sign out. */
+function AccountItem({ compact }: { compact: boolean }) {
+  const t = useT();
+  const session = useAccount((s) => s.state?.session ?? null);
+  const hasLegacy = useAccount((s) => s.state?.has_legacy_local_data ?? false);
+  const syncStatus = useSync((s) => s.state?.status ?? null);
+  const menu = useContextMenu();
+  const [pwdOpen, setPwdOpen] = useState(false);
+  const pwdLife = useDialogLife(pwdOpen);
+
+  if (!session) return null;
+
+  const syncBusy = syncStatus?.state === "syncing";
+  const syncProblem = syncStatus?.state === "offline" || syncStatus?.state === "error";
+
+  const handleSyncNow = async () => {
+    try {
+      await useSync.getState().syncNow();
+    } catch (e) {
+      toast.fail({ title: t("account.syncFailed"), detail: syncError(e) });
+    }
+  };
+
+  const handleImportLegacy = async () => {
+    try {
+      const count = await useAccount.getState().importLegacy();
+      toast.ok(t("account.legacyImported", { n: count }));
+    } catch (e) {
+      toast.fail({ title: t("account.legacyImportFailed"), detail: accountError(e) });
+    }
+  };
+
+  const handleLogout = async () => {
+    if (!(await confirmLeave())) return;
+    const runningCount = Object.keys(useProfile.getState().running).length;
+    if (runningCount > 0) {
+      const ok = await confirmModal({
+        title: t("account.signOutConfirmTitle"),
+        message: t("account.signOutConfirmRunning"),
+        confirmLabel: t("account.menuSignOut"),
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    try {
+      await useAccount.getState().logout();
+      void useNav.getState().setSection("profiles");
+    } catch (e) {
+      toast.fail({ title: t("account.signOutFailed"), detail: accountError(e) });
+    }
+  };
+
+  const items: MenuItem[] = [
+    {
+      label: syncBusy ? t("account.menuSyncing") : t("account.menuSyncNow"),
+      disabled: syncBusy,
+      onSelect: () => void handleSyncNow(),
+    },
+    ...(hasLegacy ? [{
+      label: t("account.menuImportLegacy"),
+      onSelect: () => void handleImportLegacy(),
+    } as MenuItem] : []),
+    ...(session.admin ? [{
+      label: t("account.menuManageUsers"),
+      onSelect: () => { void useNav.getState().setSection("users"); },
+    } as MenuItem] : []),
+    {
+      label: t("account.menuChangePassword"),
+      onSelect: () => requestAnimationFrame(() => setPwdOpen(true)),
+    },
+    { type: "separator" },
+    {
+      label: t("account.menuSignOut"),
+      danger: true,
+      onSelect: () => void handleLogout(),
+    },
+  ];
+
+  const label = session.display_name || session.username;
+  const syncIcon = syncBusy
+    ? <SpinnerIcon className="size-3.5 animate-spin text-primary-text" />
+    : syncProblem
+      ? <SyncOffIcon className="size-3.5 text-warning-base" />
+      : <SyncedIcon className="size-3.5 text-success-base" />;
+
+  return (
+    <>
+      <NavItem
+        size="small"
+        data-nav="account"
+        icon={compact
+          ? <span data-initials aria-hidden="true" className="text-micro text-text-sub-600">{initialsOf(label)}</span>
+          : syncIcon}
+        label={label}
+        badge={session.admin
+          ? <Badge color="information" size="small">{t("account.adminBadge")}</Badge>
+          : <UnfoldMoreIcon aria-hidden="true" className="size-3.5 text-icon-soft-400" />}
+        collapsed={compact}
+        aria-haspopup="menu"
+        aria-description={t("account.menuSwitchHint")}
+        onClick={(e) => menu.openFrom(e.currentTarget, items, { heading: `@${session.username}` })}
+      />
+      {menu.node}
+      {pwdLife.mounted && (
+        <ChangePasswordDialog
+          key={pwdLife.session}
+          open={pwdOpen}
+          onClose={() => setPwdOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
 const moreBelow = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight > 1;
 
 /// Scrolls the user-sized lists (Pinned, Folders, Views), and fades out at
@@ -924,6 +1047,7 @@ export function Sidebar() {
   const { rail: compact, byPeek } = useRailState();
   const team = useInTeam();
   const teamTrash = useTeamTrashShown();
+  const isAdmin = useAccount((s) => s.state?.session?.admin === true);
   // One Tab stop for the whole sidebar, on the current page's item (A11Y-14:
   // 20 stops before the filter): the arrows, Home, End and a typed letter
   // move among its items, the folding group headings, their buttons and the
@@ -984,11 +1108,9 @@ export function Sidebar() {
       >
         {compact ? (
           <>
-            <button
-              type="button"
+            <span
               onClick={toggle}
-              className="flex items-center justify-center p-1 rounded-lg hover:bg-bg-subtle transition-colors cursor-pointer"
-              title="LPBrowser - Nhấp để mở rộng menu"
+              className="flex cursor-pointer items-center justify-center rounded-control p-1 transition-hover hover:bg-bg-hover"
             >
               <img
                 src={lpbrowserAppIcon}
@@ -997,7 +1119,7 @@ export function Sidebar() {
                 draggable={false}
                 className="size-[26px] shrink-0 object-contain drop-shadow-xs"
               />
-            </button>
+            </span>
             <IconButton
               size="3xsmall"
               tabIndex={-1}
@@ -1091,7 +1213,9 @@ export function Sidebar() {
       {/* No rule over the footer (borderless): the hairline above the API
           row is its one line. */}
       <div data-sidebar-footer className="flex shrink-0 flex-col gap-0.5 p-2">
+        <AccountItem compact={compact} />
         <SpaceItem compact={compact} />
+        {isAdmin && <PageItem id="users" label={t("users.navLabel")} icon={<IdCardIcon className="size-[18px]" />} compact={compact} />}
         {/* In a team its Trash is the team's, for its admin and a member who sees rows in it. */}
         {(!team || teamTrash) && <PageItem id="trash" label={t("sidebar.navTrash")} icon={<NavTrashIcon className="size-[18px]" />} compact={compact} />}
         <PageItem id="settings" label={t("sidebar.navSettings")} icon={<NavSettingsIcon className="size-[18px]" />} compact={compact} />

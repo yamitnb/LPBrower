@@ -1,4 +1,6 @@
 export { AddMemberDialog } from "./ui/AddMemberDialog";
+export { AdminAccountDialog } from "./ui/AdminAccountDialog";
+export { MemberCredentialsDialog } from "./ui/MemberCredentialsDialog";
 export { NewInviteDialog } from "./ui/NewInviteDialog";
 export { RenameTeamDialog } from "./ui/RenameTeamDialog";
 export { RightsDialog } from "./ui/RightsDialog";
