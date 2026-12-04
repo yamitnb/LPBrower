@@ -130,6 +130,7 @@ export type RtProgress = {
 };
 export type RtUpdate = {
   current: string;
+  current_sha?: string | null;
   latest: string | null;
   update_available: boolean;
   release_url: string | null;
@@ -144,4 +145,8 @@ export type LauncherOffer = {
   release_notes: string | null;
   release_url: string | null;
   published_at: string | null;
+  build_sha?: string | null;
+  current_sha?: string | null;
+  is_patch?: boolean;
+  patch_id?: string;
 };

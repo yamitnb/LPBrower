@@ -7,7 +7,9 @@ import { fmtBytesProgress } from "../../shared/lib/format";
 import { useRunningCount } from "../../entities/profile";
 import {
   dismissLauncherUpdate,
+  formatUpdateVersion,
   offerLauncherUpdate,
+  offerPatchId,
   useLauncherUpdate,
 } from "../../features/launcher-update";
 import { HAS_CAPTIONS } from "../WindowControls";
@@ -149,15 +151,16 @@ export function EngineUpdateBanner() {
     );
   }
 
-  // Priority 4: Background check found a newer LPBrowser launcher release.
-  if (launcherOffer && (launcherDownloading || launcherInstalling || dismissedLauncher !== launcherOffer.version)) {
+  // Priority 4: Background check found a newer LPBrowser launcher release or GitHub patch.
+  if (launcherOffer && (launcherDownloading || launcherInstalling || dismissedLauncher !== offerPatchId(launcherOffer))) {
+    const label = formatUpdateVersion(launcherOffer);
     const title = launcherInstalling
-      ? t("launcherUpdate.installing", { v: launcherOffer.version })
+      ? t("launcherUpdate.installing", { v: label })
       : launcherDownloading
         ? (launcherProgress?.total
-          ? t("launcherUpdate.downloadingSize", { v: launcherOffer.version, progress: fmtBytesProgress(launcherProgress.received, launcherProgress.total) })
-          : t("launcherUpdate.downloading", { v: launcherOffer.version }))
-        : t("launcherUpdate.bannerAvailable", { v: launcherOffer.version });
+          ? t("launcherUpdate.downloadingSize", { v: label, progress: fmtBytesProgress(launcherProgress.received, launcherProgress.total) })
+          : t("launcherUpdate.downloading", { v: label }))
+        : t("launcherUpdate.bannerAvailable", { v: label });
     return (
       <div
         data-launcher-update={launcherDownloading ? "downloading" : launcherInstalling ? "installing" : "available"}

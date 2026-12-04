@@ -2073,6 +2073,7 @@ fn fix_unix_exec_bits(root: &Path) {
 #[derive(Serialize, Clone, Debug)]
 pub struct LauncherVersionInfo {
     pub current: String,
+    pub current_sha: Option<String>,
     pub latest: Option<String>,
     pub update_available: bool,
     pub release_url: Option<String>,
@@ -2104,6 +2105,7 @@ fn is_newer(latest: &str, current: &str) -> bool {
 #[tauri::command]
 pub async fn launcher_update_check(app: tauri::AppHandle) -> Result<LauncherVersionInfo, String> {
     let current = app.package_info().version.to_string();
+    let current_sha = crate::launcher_update::current_build_sha();
 
     let url = format!("https://api.github.com/repos/{LAUNCHER_RELEASE_REPO}/releases/latest");
     let client = match reqwest::Client::builder()
@@ -2112,7 +2114,7 @@ pub async fn launcher_update_check(app: tauri::AppHandle) -> Result<LauncherVers
     {
         Ok(c) => c,
         Err(e) => return Ok(LauncherVersionInfo {
-            current, latest: None, update_available: false, release_url: None,
+            current, current_sha, latest: None, update_available: false, release_url: None,
         }).map_err(|_: String| e.to_string()),
     };
 
@@ -2123,19 +2125,19 @@ pub async fn launcher_update_check(app: tauri::AppHandle) -> Result<LauncherVers
         .await;
     let Ok(resp) = resp else {
         return Ok(LauncherVersionInfo {
-            current, latest: None, update_available: false, release_url: None,
+            current, current_sha, latest: None, update_available: false, release_url: None,
         });
     };
     if !resp.status().is_success() {
         // 404/403 etc → report unknown rather than scare the user.
         return Ok(LauncherVersionInfo {
-            current, latest: None, update_available: false, release_url: None,
+            current, current_sha, latest: None, update_available: false, release_url: None,
         });
     }
     let body: serde_json::Value = match resp.json().await {
         Ok(v) => v,
         Err(_) => return Ok(LauncherVersionInfo {
-            current, latest: None, update_available: false, release_url: None,
+            current, current_sha, latest: None, update_available: false, release_url: None,
         }),
     };
     let latest = body.get("tag_name").and_then(|v| v.as_str()).map(String::from);
@@ -2144,5 +2146,5 @@ pub async fn launcher_update_check(app: tauri::AppHandle) -> Result<LauncherVers
         Some(l) => is_newer(l, &current),
         None => false,
     };
-    Ok(LauncherVersionInfo { current, latest, update_available, release_url })
+    Ok(LauncherVersionInfo { current, current_sha, latest, update_available, release_url })
 }

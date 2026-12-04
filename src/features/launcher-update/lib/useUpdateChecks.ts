@@ -1,14 +1,14 @@
 import { useEffect } from "react";
 import { checkEngineUpdate } from "../../../widgets/FirstRunGate/engineUpdate";
-import { checkLauncherUpdate } from "../model/launcherUpdate";
+import { checkLauncherUpdate, promptStartupLauncherUpdate } from "../model/launcherUpdate";
 
-/** Run the first background check after initial paint and profile rows settle. */
-const FIRST_CHECK_MS = 4_000;
-/** Re-check every 6 hours while the launcher stays open. */
-const RECHECK_MS = 6 * 60 * 60 * 1000;
+/** Run the first background check shortly after initial paint settles. */
+const FIRST_CHECK_MS = 2_000;
+/** Re-check every 30 minutes while the launcher stays open to catch new GitHub patches quickly. */
+const RECHECK_MS = 30 * 60 * 1000;
 
-/** Mount once in the Shell: checks for both App Launcher and Chromium engine
- *  updates in the background without delaying startup or interrupting dialogs. */
+/** Mount once in the Shell: checks for both App Launcher patches on GitHub and
+ *  Chromium engine updates; automatically prompts when a new launcher patch arrives. */
 export function useUpdateChecks(): void {
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
@@ -17,10 +17,13 @@ export function useUpdateChecks(): void {
 
     const run = async () => {
       if (gone) return;
-      await Promise.allSettled([
+      const [, launcherRes] = await Promise.allSettled([
         checkEngineUpdate({ silent: true }),
         checkLauncherUpdate({ silent: true }),
       ]);
+      if (!gone && launcherRes.status === "fulfilled" && launcherRes.value) {
+        void promptStartupLauncherUpdate(launcherRes.value);
+      }
       if (!gone) timer = setTimeout(() => void run(), RECHECK_MS);
     };
 

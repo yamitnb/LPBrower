@@ -11,6 +11,7 @@ import { takeTheTour } from "../../../features/tour";
 import {
   askLauncherUpdate,
   checkLauncherUpdate,
+  formatUpdateVersion,
   useLauncherUpdate,
 } from "../../../features/launcher-update";
 import {
@@ -29,6 +30,7 @@ export function AboutSection() {
 
   // App Launcher update state
   const current = useLauncherUpdate((s) => s.current);
+  const currentSha = useLauncherUpdate((s) => s.currentSha);
   const offer = useLauncherUpdate((s) => s.offer);
   const checking = useLauncherUpdate((s) => s.checking);
   const checked = useLauncherUpdate((s) => s.checked);
@@ -49,16 +51,19 @@ export function AboutSection() {
     void checkEngineUpdate({ silent: true });
   }, []);
 
+  const offerLabel = offer ? formatUpdateVersion(offer) : "";
+  const currentDisplay = current ? (currentSha ? `${current} (${currentSha})` : current) : null;
+
   const appStatus = checking && !checked
     ? t("settings.aboutChecking")
     : installing && offer
-      ? t("launcherUpdate.installing", { v: offer.version })
+      ? t("launcherUpdate.installing", { v: offerLabel })
       : downloading && offer
         ? (appProgress?.total
-          ? t("launcherUpdate.downloadingSize", { v: offer.version, progress: fmtBytesProgress(appProgress.received, appProgress.total) })
-          : t("launcherUpdate.downloading", { v: offer.version }))
+          ? t("launcherUpdate.downloadingSize", { v: offerLabel, progress: fmtBytesProgress(appProgress.received, appProgress.total) })
+          : t("launcherUpdate.downloading", { v: offerLabel }))
         : offer
-          ? t("settings.aboutUpdate", { v: offer.version })
+          ? t("settings.aboutUpdate", { v: offerLabel })
           : offline
             ? t("settings.aboutOffline")
             : checked
@@ -123,8 +128,8 @@ export function AboutSection() {
       {/* App Launcher Update Card */}
       <div className="flex flex-col gap-[10px]">
         <DetailsCard id="about" title="LPBrowser">
-          <DetailRow id="version" label={t("settings.aboutVersionLabel")} copy={current ? { value: current } : undefined}>
-            {current ?? "…"}
+          <DetailRow id="version" label={t("settings.aboutVersionLabel")} copy={currentDisplay ? { value: currentDisplay } : undefined}>
+            {currentDisplay ?? "…"}
           </DetailRow>
           <DetailRow id="updates" label={t("settings.aboutUpdatesLabel")}>
             <span className={offer ? "text-warning-text" : undefined}>{appStatus}</span>

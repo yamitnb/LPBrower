@@ -18,6 +18,23 @@ use tokio::io::AsyncWriteExt;
 const RELEASE_REPO: &str = "yamitnb/LPBrower";
 const RELEASE_API_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 const MIN_BINARY_SIZE: u64 = 1024 * 1024; // 1 MiB sanity floor for release assets
+const BUILD_SHA: &str = env!("LPBROWSER_BUILD_SHA");
+const BUILD_TIME_STR: &str = env!("LPBROWSER_BUILD_TIME");
+
+/// Short 7-char Git commit SHA embedded into this binary at compile time (or `None` if unknown).
+pub fn current_build_sha() -> Option<String> {
+    let s = BUILD_SHA.trim().to_ascii_lowercase();
+    if s.len() >= 7 && s.chars().all(|c| c.is_ascii_hexdigit()) {
+        Some(s[..7].to_string())
+    } else {
+        None
+    }
+}
+
+/// Build/commit Unix timestamp embedded at compile time.
+pub fn current_build_time() -> u64 {
+    BUILD_TIME_STR.trim().parse::<u64>().unwrap_or(0)
+}
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -55,6 +72,14 @@ pub struct LauncherOffer {
     pub release_notes: Option<String>,
     pub release_url: Option<String>,
     pub published_at: Option<String>,
+    /// Short 7-char Git commit SHA of the remote build (when published via `latest.json`).
+    pub build_sha: Option<String>,
+    /// Short 7-char Git commit SHA of the currently running binary.
+    pub current_sha: Option<String>,
+    /// True when the remote version matches `current` SemVer but carries a newer GitHub commit patch.
+    pub is_patch: bool,
+    /// Unique stable identifier for this release/patch (e.g. `2.1.6+43f6e11` or `2.1.7`).
+    pub patch_id: String,
 }
 
 #[derive(Clone, Debug)]
@@ -79,7 +104,7 @@ struct FoundUpdate {
 
 #[derive(Clone, Debug)]
 struct DownloadedUpdate {
-    version: String,
+    patch_id: String,
     kind: InstallKind,
     path: PathBuf,
 }
@@ -130,6 +155,89 @@ pub(crate) fn is_newer(latest: &str, current: &str) -> bool {
     false
 }
 
+fn norm_sha(raw: Option<&str>) -> Option<String> {
+    let s = raw?.trim().to_ascii_lowercase();
+    if s.len() >= 7 && s.chars().take(7).all(|c| c.is_ascii_hexdigit()) {
+        Some(s[..7].to_string())
+    } else {
+        None
+    }
+}
+
+/// Decide whether a remote release/manifest should be offered to this binary.
+/// Returns:
+/// - `Some(false)` when remote SemVer is strictly newer than `current_ver`
+/// - `Some(true)` when remote SemVer equals `current_ver` and carries a newer GitHub commit patch
+/// - `None` when the running binary is already up to date.
+pub(crate) fn should_offer_update(
+    latest_ver: &str,
+    current_ver: &str,
+    remote_sha: Option<&str>,
+    remote_build_time: Option<u64>,
+    current_sha: Option<&str>,
+    current_build_time: u64,
+) -> Option<bool> {
+    if is_newer(latest_ver, current_ver) {
+        return Some(false);
+    }
+    if norm_ver(latest_ver) != norm_ver(current_ver) {
+        return None;
+    }
+    let r_sha = norm_sha(remote_sha)?;
+    let r_time = remote_build_time.unwrap_or(0);
+    match norm_sha(current_sha) {
+        Some(c_sha) => {
+            if r_sha == c_sha {
+                return None;
+            }
+            // Guard against downgrading a fresher local build to an older CI build:
+            // require remote build timestamp to be strictly newer than this binary's timestamp.
+            if r_time > 0 && current_build_time > 0 && r_time <= current_build_time {
+                return None;
+            }
+            Some(true)
+        }
+        None => {
+            // Older binary compiled before commit-SHA embedding: offer the published patch build.
+            if r_time > 0 { Some(true) } else { None }
+        }
+    }
+}
+
+fn sanitize_stage_segment(patch_id: &str) -> String {
+    let clean: String = patch_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '-' })
+        .collect();
+    if clean.is_empty() { "latest".to_string() } else { clean }
+}
+
+fn extract_platform_meta(body: &serde_json::Value, os: &str) -> (Option<String>, Option<u64>) {
+    let plat = body.get("platforms").and_then(|p| p.get(os));
+    let sha = plat
+        .and_then(|p| p.get("commit_sha").or_else(|| p.get("sha")))
+        .and_then(|v| v.as_str())
+        .or_else(|| {
+            // If `platforms` exists explicitly, do not fall back to top-level commit_sha
+            // for an OS whose build wasn't published yet.
+            if body.get("platforms").is_some() {
+                None
+            } else {
+                body.get("commit_sha").or_else(|| body.get("sha")).and_then(|v| v.as_str())
+            }
+        });
+    let ts = plat
+        .and_then(|p| p.get("build_time"))
+        .and_then(|v| v.as_u64())
+        .or_else(|| {
+            if body.get("platforms").is_some() {
+                None
+            } else {
+                body.get("build_time").and_then(|v| v.as_u64())
+            }
+        });
+    (norm_sha(sha), ts)
+}
 /// Directory under app data where downloaded launcher updates are staged.
 fn updates_dir() -> Result<PathBuf, String> {
     let parent = dirs::data_dir().ok_or("platform data dir not available")?;
@@ -282,11 +390,14 @@ pub fn cleanup_at_start(current_version: &str) {
         }
     }
 
+    let cur_stage = current_build_sha()
+        .map(|s| sanitize_stage_segment(&format!("{current_version}+{s}")));
     if let Ok(dir) = updates_dir() {
         if let Ok(entries) = fs::read_dir(&dir) {
             for ent in entries.flatten() {
                 let name = ent.file_name().to_string_lossy().to_string();
-                if !is_newer(&name, current_version) {
+                let is_current_patch = cur_stage.as_deref() == Some(name.as_str());
+                if is_current_patch || !is_newer(&name, current_version) {
                     let p = ent.path();
                     if p.is_dir() {
                         let _ = fs::remove_dir_all(&p);
@@ -299,9 +410,9 @@ pub fn cleanup_at_start(current_version: &str) {
     }
 }
 
-fn resolve_update_config() -> (String, Option<String>) {
+fn resolve_update_config() -> (Option<String>, Option<String>) {
     let settings = crate::settings::load().ok();
-    let url = std::env::var("LPBROWER_UPDATE_URL")
+    let custom_url = std::env::var("LPBROWER_UPDATE_URL")
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -312,8 +423,7 @@ fn resolve_update_config() -> (String, Option<String>) {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(String::from)
-        })
-        .unwrap_or_else(|| format!("https://api.github.com/repos/{RELEASE_REPO}/releases/latest"));
+        });
 
     let token = std::env::var("LPBROWER_UPDATE_TOKEN")
         .ok()
@@ -327,7 +437,7 @@ fn resolve_update_config() -> (String, Option<String>) {
                 .filter(|s| !s.is_empty())
                 .map(String::from)
         });
-    (url, token)
+    (custom_url, token)
 }
 
 /// Parses either a GitHub Releases API payload (`assets[{browser_download_url, url, ...}]`)
@@ -413,76 +523,148 @@ async fn fetch_via_github_redirect(
     Some((tag, final_url, assets))
 }
 
-/// Query configured update feed (`latest.json` or GitHub Releases API) for a newer launcher.
-/// Returns `Ok(Some(offer))` if a newer version exists, `Ok(None)` if up to date,
+struct ParsedFeed {
+    version: String,
+    release_url: Option<String>,
+    release_notes: Option<String>,
+    published_at: Option<String>,
+    assets: Vec<ReleaseAsset>,
+    platform_sha: Option<String>,
+    platform_build_time: Option<u64>,
+}
+
+fn parse_feed_json(body: &serde_json::Value, os: &str) -> Option<ParsedFeed> {
+    let tag = body
+        .get("tag_name")
+        .or_else(|| body.get("version"))
+        .or_else(|| body.get("tag"))
+        .and_then(|v| v.as_str())?;
+    let version = norm_ver(tag).to_string();
+    let release_url = body
+        .get("html_url")
+        .or_else(|| body.get("release_url"))
+        .and_then(|v| v.as_str())
+        .map(String::from)
+        .or_else(|| Some(format!("https://github.com/{RELEASE_REPO}/releases/latest")));
+    let release_notes = body
+        .get("body")
+        .or_else(|| body.get("notes"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let published_at = body
+        .get("published_at")
+        .and_then(|v| v.as_str())
+        .map(String::from);
+    let assets = parse_release_assets(body);
+    let (platform_sha, platform_build_time) = extract_platform_meta(body, os);
+    Some(ParsedFeed {
+        version,
+        release_url,
+        release_notes,
+        published_at,
+        assets,
+        platform_sha,
+        platform_build_time,
+    })
+}
+
+/// Query configured update feed (`latest.json` static manifest or GitHub Releases API)
+/// for a newer launcher version or a newer GitHub commit patch for this platform.
+/// Returns `Ok(Some(offer))` if an update exists, `Ok(None)` if up to date,
 /// or `Err(...)` if the server is unreachable or inaccessible.
 #[tauri::command]
 pub async fn launcher_update_offer(app: AppHandle) -> Result<Option<LauncherOffer>, String> {
     let current = app.package_info().version.to_string();
-    let (url, token) = resolve_update_config();
+    let cur_sha = current_build_sha();
+    let cur_time = current_build_time();
+    let (custom_url, token) = resolve_update_config();
     let client = reqwest::Client::builder()
         .user_agent(format!("LPBrower-launcher/{current}"))
         .build()
         .map_err(|e| format!("Could not build HTTP client: {e}"))?;
 
-    let mut req = client
-        .get(&url)
-        .header("Accept", "application/vnd.github+json, application/json")
-        .timeout(RELEASE_API_TIMEOUT);
-    if let Some(ref tok) = token {
-        req = req.header("Authorization", format!("Bearer {tok}"));
+    let mut feed: Option<ParsedFeed> = None;
+
+    // 1. When using the default public GitHub repo without a custom override,
+    //    check the static release manifest `latest.json` first (zero API rate-limit
+    //    and carries per-OS commit SHA + build_time + SHA-256 checksums for every patch).
+    if custom_url.is_none() && token.is_none() {
+        let manifest_url = format!("https://github.com/{RELEASE_REPO}/releases/latest/download/latest.json");
+        if let Ok(resp) = client
+            .get(&manifest_url)
+            .header("Accept", "application/json")
+            .header("Cache-Control", "no-cache")
+            .timeout(RELEASE_API_TIMEOUT)
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(body) = resp.json::<serde_json::Value>().await {
+                    feed = parse_feed_json(&body, std::env::consts::OS);
+                }
+            }
+        }
     }
 
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| format!("Could not reach update server: {e}"))?;
+    // 2. Fallback to custom URL or GitHub Releases API (+ redirect fallback on 403/429).
+    let parsed = match feed {
+        Some(f) => f,
+        None => {
+            let url = custom_url.unwrap_or_else(|| {
+                format!("https://api.github.com/repos/{RELEASE_REPO}/releases/latest")
+            });
+            let mut req = client
+                .get(&url)
+                .header("Accept", "application/vnd.github+json, application/json")
+                .timeout(RELEASE_API_TIMEOUT);
+            if let Some(ref tok) = token {
+                req = req.header("Authorization", format!("Bearer {tok}"));
+            }
+            let resp = req
+                .send()
+                .await
+                .map_err(|e| format!("Could not reach update server: {e}"))?;
 
-    let (latest_ver, release_url, release_notes, published_at, assets) = if resp.status().is_success() {
-        let body: serde_json::Value = resp
-            .json()
-            .await
-            .map_err(|e| format!("Invalid update response: {e}"))?;
-        let Some(tag) = body
-            .get("tag_name")
-            .or_else(|| body.get("version"))
-            .and_then(|v| v.as_str())
-        else {
-            return Ok(None);
-        };
-        let ver = norm_ver(tag).to_string();
-        let rel_url = body
-            .get("html_url")
-            .or_else(|| body.get("release_url"))
-            .and_then(|v| v.as_str())
-            .map(String::from)
-            .or_else(|| Some(format!("https://github.com/{RELEASE_REPO}/releases/latest")));
-        let notes = body
-            .get("body")
-            .or_else(|| body.get("notes"))
-            .and_then(|v| v.as_str())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let pub_at = body
-            .get("published_at")
-            .and_then(|v| v.as_str())
-            .map(String::from);
-        let assets = parse_release_assets(&body);
-        (ver, rel_url, notes, pub_at, assets)
-    } else if matches!(resp.status().as_u16(), 403 | 429) && token.is_none() && url.contains("api.github.com") {
-        // Rate-limited on public GitHub API -> fall back to web redirect cleanly.
-        let Some((tag, rel_url, assets)) = fetch_via_github_redirect(&client).await else {
-            return Err(format!("Update server returned HTTP {}", resp.status().as_u16()));
-        };
-        (norm_ver(&tag).to_string(), Some(rel_url), None, None, assets)
-    } else {
-        return Err(format!("Update server returned HTTP {}", resp.status().as_u16()));
+            if resp.status().is_success() {
+                let body: serde_json::Value = resp
+                    .json()
+                    .await
+                    .map_err(|e| format!("Invalid update response: {e}"))?;
+                let Some(f) = parse_feed_json(&body, std::env::consts::OS) else {
+                    return Ok(None);
+                };
+                f
+            } else if matches!(resp.status().as_u16(), 403 | 429) && token.is_none() && url.contains("api.github.com") {
+                let Some((tag, rel_url, assets)) = fetch_via_github_redirect(&client).await else {
+                    return Err(format!("Update server returned HTTP {}", resp.status().as_u16()));
+                };
+                ParsedFeed {
+                    version: norm_ver(&tag).to_string(),
+                    release_url: Some(rel_url),
+                    release_notes: None,
+                    published_at: None,
+                    assets,
+                    platform_sha: None,
+                    platform_build_time: None,
+                }
+            } else {
+                return Err(format!("Update server returned HTTP {}", resp.status().as_u16()));
+            }
+        }
     };
 
-    if !is_newer(&latest_ver, &current) {
+    let Some(is_patch) = should_offer_update(
+        &parsed.version,
+        &current,
+        parsed.platform_sha.as_deref(),
+        parsed.platform_build_time,
+        cur_sha.as_deref(),
+        cur_time,
+    ) else {
         *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = None;
         return Ok(None);
-    }
+    };
 
     let allow_self_install = !cfg!(debug_assertions);
     let exe = std::env::current_exe().ok();
@@ -518,7 +700,7 @@ pub async fn launcher_update_offer(app: AppHandle) -> Result<Option<LauncherOffe
     };
 
     let (kind, asset) = select_asset(
-        &assets,
+        &parsed.assets,
         std::env::consts::OS,
         std::env::consts::ARCH,
         prefer_installer,
@@ -526,16 +708,31 @@ pub async fn launcher_update_offer(app: AppHandle) -> Result<Option<LauncherOffe
         allow_self_install,
     );
 
+    // For same-version GitHub patches, only notify once a downloadable binary for this OS exists.
+    if is_patch && asset.is_none() {
+        *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        return Ok(None);
+    }
+
+    let patch_id = match &parsed.platform_sha {
+        Some(sha) => format!("{}+{sha}", parsed.version),
+        None => parsed.version.clone(),
+    };
+
     let offer = LauncherOffer {
         current,
-        version: latest_ver,
+        version: parsed.version,
         installable: kind.is_installable(),
         install_kind: kind.as_str().to_string(),
         asset_name: asset.map(|a| a.name.clone()),
         asset_size: asset.map(|a| a.size).filter(|&s| s > 0),
-        release_notes,
-        release_url,
-        published_at,
+        release_notes: parsed.release_notes,
+        release_url: parsed.release_url,
+        published_at: parsed.published_at,
+        build_sha: parsed.platform_sha,
+        current_sha: cur_sha,
+        is_patch,
+        patch_id,
     };
 
     *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = Some(FoundUpdate {
@@ -636,16 +833,16 @@ pub async fn launcher_update_download(app: AppHandle) -> Result<String, String> 
         .clone()
         .ok_or("Release asset name missing")?;
 
-    // Reuse an already-downloaded and verified file for this exact version.
+    // Reuse an already-downloaded and verified file for this exact version/patch.
     if let Some(prev) = DOWNLOADED.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        if prev.version == found.offer.version && prev.path.is_file() {
+        if prev.patch_id == found.offer.patch_id && prev.path.is_file() {
             if verify_file_integrity(&prev.path, prev.kind, found.digest_sha256.as_deref()).is_ok() {
-                return Ok(found.offer.version);
+                return Ok(found.offer.patch_id);
             }
         }
     }
 
-    let stage_dir = updates_dir()?.join(&found.offer.version);
+    let stage_dir = updates_dir()?.join(sanitize_stage_segment(&found.offer.patch_id));
     fs::create_dir_all(&stage_dir).map_err(|e| format!("Could not create updates folder: {e}"))?;
     let final_path = stage_dir.join(&asset_name);
     let part_path = stage_dir.join(format!("{asset_name}.part"));
@@ -655,7 +852,7 @@ pub async fn launcher_update_download(app: AppHandle) -> Result<String, String> 
         && verify_file_integrity(&final_path, found.kind, found.digest_sha256.as_deref()).is_ok()
     {
         *DOWNLOADED.lock().unwrap_or_else(|e| e.into_inner()) = Some(DownloadedUpdate {
-            version: found.offer.version.clone(),
+            patch_id: found.offer.patch_id.clone(),
             kind: found.kind,
             path: final_path,
         });
@@ -667,7 +864,7 @@ pub async fn launcher_update_download(app: AppHandle) -> Result<String, String> 
                 percent: 100,
             },
         );
-        return Ok(found.offer.version);
+        return Ok(found.offer.patch_id);
     }
 
     let _ = fs::remove_file(&part_path);
@@ -771,12 +968,12 @@ pub async fn launcher_update_download(app: AppHandle) -> Result<String, String> 
     );
 
     *DOWNLOADED.lock().unwrap_or_else(|e| e.into_inner()) = Some(DownloadedUpdate {
-        version: found.offer.version.clone(),
+        patch_id: found.offer.patch_id.clone(),
         kind: found.kind,
         path: final_path,
     });
 
-    Ok(found.offer.version)
+    Ok(found.offer.patch_id)
 }
 
 /// Swap a portable Windows executable cleanly even when `downloaded_exe` is on
@@ -903,7 +1100,7 @@ pub async fn launcher_update_apply(app: AppHandle) -> Result<(), String> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone()
-        .filter(|d| d.version == found.offer.version && d.path.is_file())
+        .filter(|d| d.patch_id == found.offer.patch_id && d.path.is_file())
         .ok_or("The update has not been downloaded yet")?;
 
     crate::window_state::flush_now();
@@ -1094,5 +1291,33 @@ mod tests {
         assert!(!detect_windows_installed(Path::new(r"C:\Users\Admin\Desktop\LPBrower.exe")));
         assert!(detect_windows_installed(Path::new(r"C:\Program Files\LPBrower Launcher\LPBrower Launcher.exe")));
         assert!(detect_windows_installed(Path::new(r"C:\Users\Admin\AppData\Local\LPBrower Launcher\LPBrower Launcher.exe")));
+    }
+
+    #[test]
+    fn commit_patch_detection_triggers_on_newer_github_commit_and_avoids_loops() {
+        // SemVer bump always triggers (is_patch = false)
+        assert_eq!(should_offer_update("2.1.7", "2.1.6", None, None, Some("aaaa111"), 1000), Some(false));
+        // Same version + same commit -> already up to date (no infinite loop)
+        assert_eq!(should_offer_update("2.1.6", "2.1.6", Some("43f6e11"), Some(2000), Some("43f6e11"), 1000), None);
+        // Same version + newer commit + newer build_time -> offer patch update (is_patch = true)
+        assert_eq!(should_offer_update("2.1.6", "2.1.6", Some("99ab123"), Some(2000), Some("43f6e11"), 1000), Some(true));
+        // Same version + older remote build_time -> never downgrade fresher local build
+        assert_eq!(should_offer_update("2.1.6", "2.1.6", Some("e9b4e49"), Some(900), Some("43f6e11"), 1000), None);
+        // Legacy binary with unknown SHA upgrades to published patch build
+        assert_eq!(should_offer_update("2.1.6", "2.1.6", Some("43f6e11"), Some(2000), None, 0), Some(true));
+    }
+
+    #[test]
+    fn platform_meta_isolates_windows_and_macos_patch_commits() {
+        let manifest = serde_json::json!({
+            "version": "2.1.6",
+            "commit_sha": "abc1234",
+            "build_time": 2000,
+            "platforms": {
+                "windows": { "commit_sha": "abc1234", "build_time": 2000 }
+            }
+        });
+        assert_eq!(extract_platform_meta(&manifest, "windows"), (Some("abc1234".into()), Some(2000)));
+        assert_eq!(extract_platform_meta(&manifest, "macos"), (None, None));
     }
 }

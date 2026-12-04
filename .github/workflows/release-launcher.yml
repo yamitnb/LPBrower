@@ -1,0 +1,408 @@
+# Unified GitHub Actions release pipeline for LPBrowser Launcher (Windows + macOS).
+# Every push to `main` (or `v*` tag, or manual dispatch) builds fresh binaries for both
+# Windows (`LPBrower.exe` portable + `LPBrower_Setup_x64.exe`) and macOS (`arm64` `.dmg` + `.app.tar.gz`),
+# computes SHA-256 digests, merges per-platform metadata into `latest.json`, and publishes them
+# to the GitHub Release so every LPBrowser launcher detects and installs new patches automatically on startup.
+
+name: Release LPBrowser Launcher
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+    paths-ignore:
+      - '**.md'
+      - 'cloudflare-server/**'
+  workflow_dispatch:
+    inputs:
+      macos_arch:
+        description: 'macOS architecture'
+        required: false
+        default: 'arm64'
+        type: choice
+        options:
+          - arm64
+          - universal
+
+concurrency:
+  group: release-launcher-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.info.outputs.version }}
+      tag: ${{ steps.info.outputs.tag }}
+      short_sha: ${{ steps.info.outputs.short_sha }}
+      build_time: ${{ steps.info.outputs.build_time }}
+      commit_notes: ${{ steps.info.outputs.commit_notes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 10
+      - id: info
+        shell: bash
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="v${VER}"
+          fi
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BUILD_TIME=$(date -u +%s)
+          NOTES=$(git log -n 5 --pretty=format:"- %s (%h)" | head -c 1200)
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "build_time=${BUILD_TIME}" >> "$GITHUB_OUTPUT"
+          {
+            echo "commit_notes<<EOF_NOTES"
+            echo "${NOTES}"
+            echo "EOF_NOTES"
+          } >> "$GITHUB_OUTPUT"
+
+  build-windows:
+    needs: meta
+    runs-on: windows-latest
+    name: Build Windows (x64)
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ui-kit/package-lock.json
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: lpbrower-win-x64-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            lpbrower-win-x64-
+
+      - name: Install npm dependencies (app + ui-kit)
+        shell: pwsh
+        run: |
+          npm ci
+          npm --prefix ui-kit ci
+          node -e '
+            const fs = require("fs");
+            for (const p of ["ui-kit/node_modules/estree-walker/package.json", "node_modules/estree-walker/package.json"]) {
+              if (!fs.existsSync(p)) continue;
+              const j = JSON.parse(fs.readFileSync(p, "utf8"));
+              if (j.exports && !j.exports["."] && (j.exports.require || j.exports.import)) {
+                j.exports = { ".": { default: j.main || j.exports.require, ...j.exports }, "./package.json": "./package.json" };
+                fs.writeFileSync(p, JSON.stringify(j, null, 2));
+              }
+            }
+          '
+
+      - name: Build Tauri Windows portable + NSIS installer
+        shell: pwsh
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          LPBROWSER_BUILD_TIME: ${{ needs.meta.outputs.build_time }}
+        run: |
+          npx tauri build --bundles nsis
+
+      - name: Package Windows release assets + metadata
+        shell: pwsh
+        env:
+          SHORT_SHA: ${{ needs.meta.outputs.short_sha }}
+          BUILD_TIME: ${{ needs.meta.outputs.build_time }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path dist-windows | Out-Null
+
+          $exe = Get-ChildItem "src-tauri\target\release\*.exe" | Where-Object { $_.Name -match "^(LPBrower|lpbrowser|LPBrowser|shardx)" } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $exe) { throw "Built Windows executable not found" }
+          Copy-Item -Force $exe.FullName "dist-windows\LPBrower.exe"
+
+          $nsis = Get-ChildItem "src-tauri\target\release\bundle\nsis\*.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if ($nsis) {
+            Copy-Item -Force $nsis.FullName "dist-windows\LPBrower_Setup_x64.exe"
+          }
+
+          node -e '
+            const fs = require("fs"), crypto = require("crypto"), path = require("path");
+            const files = fs.readdirSync("dist-windows").filter(f => f.endsWith(".exe"));
+            const assets = files.map(name => {
+              const p = path.join("dist-windows", name);
+              const buf = fs.readFileSync(p);
+              return {
+                name,
+                size: buf.length,
+                sha256: crypto.createHash("sha256").update(buf).digest("hex"),
+              };
+            });
+            fs.writeFileSync("dist-windows/windows-meta.json", JSON.stringify({
+              platform: "windows",
+              commit_sha: process.env.SHORT_SHA,
+              build_time: Number(process.env.BUILD_TIME),
+              assets,
+            }, null, 2));
+          '
+          Get-ChildItem dist-windows
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: dist-windows/*
+          retention-days: 14
+
+  build-macos:
+    needs: meta
+    runs-on: macos-15
+    name: Build macOS (${{ inputs.macos_arch || 'arm64' }})
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve Rust target
+        id: target
+        shell: bash
+        run: |
+          ARCH="${{ inputs.macos_arch || 'arm64' }}"
+          if [ "$ARCH" = "universal" ]; then
+            echo "rust_targets=aarch64-apple-darwin,x86_64-apple-darwin" >> "$GITHUB_OUTPUT"
+            echo "tauri_target=universal-apple-darwin" >> "$GITHUB_OUTPUT"
+            echo "suffix=universal" >> "$GITHUB_OUTPUT"
+          else
+            echo "rust_targets=aarch64-apple-darwin" >> "$GITHUB_OUTPUT"
+            echo "tauri_target=aarch64-apple-darwin" >> "$GITHUB_OUTPUT"
+            echo "suffix=arm64" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ui-kit/package-lock.json
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ steps.target.outputs.rust_targets }}
+
+      - name: Cache Cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: lpbrower-macos-${{ steps.target.outputs.suffix }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            lpbrower-macos-${{ steps.target.outputs.suffix }}-
+
+      - name: Install npm dependencies (app + ui-kit)
+        shell: bash
+        run: |
+          npm ci
+          npm --prefix ui-kit ci
+          node -e '
+            const fs = require("fs");
+            for (const p of ["ui-kit/node_modules/estree-walker/package.json", "node_modules/estree-walker/package.json"]) {
+              if (!fs.existsSync(p)) continue;
+              const j = JSON.parse(fs.readFileSync(p, "utf8"));
+              if (j.exports && !j.exports["."] && (j.exports.require || j.exports.import)) {
+                j.exports = { ".": { default: j.main || j.exports.require, ...j.exports }, "./package.json": "./package.json" };
+                fs.writeFileSync(p, JSON.stringify(j, null, 2));
+              }
+            }
+          '
+
+      - name: Build Tauri macOS bundle
+        shell: bash
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          LPBROWSER_BUILD_TIME: ${{ needs.meta.outputs.build_time }}
+        run: |
+          rm -rf "src-tauri/target/${{ steps.target.outputs.tauri_target }}/release/bundle"
+          npx tauri build --target ${{ steps.target.outputs.tauri_target }}
+
+      - name: Ad-hoc sign .app and package .dmg + .app.tar.gz + metadata
+        shell: bash
+        env:
+          COPYFILE_DISABLE: 1
+          SHORT_SHA: ${{ needs.meta.outputs.short_sha }}
+          BUILD_TIME: ${{ needs.meta.outputs.build_time }}
+        run: |
+          set -euo pipefail
+          TARGET="${{ steps.target.outputs.tauri_target }}"
+          SUFFIX="${{ steps.target.outputs.suffix }}"
+          BUNDLE_DIR="src-tauri/target/${TARGET}/release/bundle"
+
+          APP_PATH="${BUNDLE_DIR}/macos/LPBrowser.app"
+          if [ ! -d "$APP_PATH" ]; then
+            APP_PATH=$(find "${BUNDLE_DIR}/macos" -maxdepth 1 -name '*.app' -print -quit)
+          fi
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            echo "::error::Could not find built .app under ${BUNDLE_DIR}/macos"
+            exit 1
+          fi
+
+          xattr -cr "$APP_PATH" || true
+          codesign --force --deep --sign - "$APP_PATH"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+
+          mkdir -p dist-macos
+          STAGE_DMG=$(mktemp -d)
+          cp -R "$APP_PATH" "$STAGE_DMG/"
+          ln -s /Applications "$STAGE_DMG/Applications"
+          hdiutil create \
+            -size 250m \
+            -volname "LPBrowser" \
+            -srcfolder "$STAGE_DMG" \
+            -ov \
+            -format UDZO \
+            "dist-macos/LPBrower_Setup_macOS_${SUFFIX}.dmg"
+          rm -rf "$STAGE_DMG"
+
+          APP_DIR=$(dirname "$APP_PATH")
+          APP_BASE=$(basename "$APP_PATH")
+          tar -czf "dist-macos/LPBrower_Launcher_macOS_${SUFFIX}.app.tar.gz" -C "$APP_DIR" "$APP_BASE"
+
+          node -e '
+            const fs = require("fs"), crypto = require("crypto"), path = require("path");
+            const files = fs.readdirSync("dist-macos").filter(f => f.endsWith(".dmg") || f.endsWith(".tar.gz"));
+            const assets = files.map(name => {
+              const p = path.join("dist-macos", name);
+              const buf = fs.readFileSync(p);
+              return {
+                name,
+                size: buf.length,
+                sha256: crypto.createHash("sha256").update(buf).digest("hex"),
+              };
+            });
+            fs.writeFileSync("dist-macos/macos-meta.json", JSON.stringify({
+              platform: "macos",
+              commit_sha: process.env.SHORT_SHA,
+              build_time: Number(process.env.BUILD_TIME),
+              assets,
+            }, null, 2));
+          '
+          ls -lh dist-macos/
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: dist-macos/*
+          retention-days: 14
+
+  publish-release:
+    needs: [meta, build-windows, build-macos]
+    if: always() && (needs.build-windows.result == 'success' || needs.build-macos.result == 'success')
+    runs-on: ubuntu-latest
+    name: Publish GitHub Release & latest.json
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-stage
+
+      - name: Merge latest.json and publish to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          VER: ${{ needs.meta.outputs.version }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          SHORT_SHA: ${{ needs.meta.outputs.short_sha }}
+          BUILD_TIME: ${{ needs.meta.outputs.build_time }}
+          COMMIT_NOTES: ${{ needs.meta.outputs.commit_notes }}
+        run: |
+          set -euo pipefail
+          mkdir -p upload-assets
+
+          # Preserve previous latest.json entries if only one OS succeeded on this run
+          gh release download "${TAG}" -p "latest.json" -D prev-manifest 2>/dev/null || true
+
+          node -e '
+            const fs = require("fs"), path = require("path");
+            const repo = process.env.REPO;
+            const tag = process.env.TAG;
+            const ver = process.env.VER;
+            const base = `https://github.com/${repo}/releases/download/${tag}`;
+
+            let prev = { platforms: {}, assets: [] };
+            if (fs.existsSync("prev-manifest/latest.json")) {
+              try { prev = JSON.parse(fs.readFileSync("prev-manifest/latest.json", "utf8")); } catch {}
+            }
+
+            const assetMap = new Map();
+            for (const a of (prev.assets || [])) {
+              if (a && a.name) assetMap.set(a.name, a);
+            }
+            const platforms = { ...(prev.platforms || {}) };
+
+            for (const dir of ["release-stage/dist-windows", "release-stage/dist-macos"]) {
+              if (!fs.existsSync(dir)) continue;
+              for (const file of fs.readdirSync(dir)) {
+                const full = path.join(dir, file);
+                if (file.endsWith("-meta.json")) {
+                  const meta = JSON.parse(fs.readFileSync(full, "utf8"));
+                  platforms[meta.platform] = {
+                    commit_sha: meta.commit_sha,
+                    build_time: meta.build_time,
+                  };
+                  for (const a of meta.assets || []) {
+                    assetMap.set(a.name, {
+                      name: a.name,
+                      url: `${base}/${a.name}`,
+                      size: a.size,
+                      sha256: a.sha256,
+                    });
+                  }
+                } else {
+                  fs.copyFileSync(full, path.join("upload-assets", file));
+                }
+              }
+            }
+
+            const manifest = {
+              version: ver,
+              tag,
+              commit_sha: process.env.SHORT_SHA,
+              build_time: Number(process.env.BUILD_TIME),
+              published_at: new Date().toISOString(),
+              release_url: `https://github.com/${repo}/releases/tag/${tag}`,
+              notes: (process.env.COMMIT_NOTES || "").trim(),
+              platforms,
+              assets: [...assetMap.values()],
+            };
+            fs.writeFileSync("upload-assets/latest.json", JSON.stringify(manifest, null, 2) + "\n");
+            console.log("Generated latest.json:\n", JSON.stringify(manifest, null, 2));
+          '
+
+          NOTES_BODY="Bản phát hành LPBrowser ${TAG} (bản vá \`${SHORT_SHA}\`).\n\n### Thay đổi gần nhất\n${COMMIT_NOTES}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" upload-assets/* --clobber
+            gh release edit "${TAG}" --notes "$(printf '%b' "${NOTES_BODY}")"
+          else
+            gh release create "${TAG}" upload-assets/* \
+              --title "LPBrowser ${TAG}" \
+              --notes "$(printf '%b' "${NOTES_BODY}")"
+          fi

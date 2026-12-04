@@ -24,12 +24,6 @@ on:
         required: false
         default: true
         type: boolean
-  push:
-    branches:
-      - main
-      - build-macos
-    tags:
-      - 'v*'
 
 permissions:
   contents: write
