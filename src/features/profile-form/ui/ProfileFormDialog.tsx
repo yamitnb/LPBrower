@@ -1,4 +1,4 @@
-/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
+/* Hallmark - pre-emit critique: P5 H5 E5 S5 R5 V5 */
 import { useEffect, useRef, useState } from "react";
 import { Button, DialogModal, cn } from "@proxyshard/shardx-ui-kit";
 import {
@@ -151,9 +151,9 @@ export function ProfileFormDialog() {
   }, [open, ready, mode, session]);
 
   const navTabs: { value: ProfileFormTab; label: string; icon: typeof DisplayIcon }[] = [
-    { value: "basics", label: t("profileForm.tabBasics") || "Cơ bản", icon: DisplayIcon },
-    { value: "fingerprint", label: "Fingerprint", icon: NavFingerprintsIcon },
-    { value: "extensions", label: t("profileForm.tabExtensions") || "Tiện ích", icon: NavExtensionsIcon },
+    { value: "basics", label: t("profileForm.tabBasics"), icon: DisplayIcon },
+    { value: "fingerprint", label: t("profileForm.tabFingerprint"), icon: NavFingerprintsIcon },
+    { value: "extensions", label: t("profileForm.tabExtensions"), icon: NavExtensionsIcon },
   ];
 
   const activeTab: ProfileFormTab = PROFILE_FORM_TABS.includes(tab) ? tab : "basics";

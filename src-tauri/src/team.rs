@@ -181,6 +181,20 @@ fn load() -> Result<Saved> {
         saved.machine = here;
         changed = true;
     }
+    if let Some(sync) = saved.sync.as_mut() {
+        let next = crate::account::canonical_server_url(&sync.server);
+        if next != sync.server {
+            sync.server = next;
+            changed = true;
+        }
+    }
+    for link in &mut saved.teams {
+        let next = crate::account::canonical_server_url(&link.server);
+        if next != link.server {
+            link.server = next;
+            changed = true;
+        }
+    }
     if changed {
         save(&saved)?;
     }
@@ -209,6 +223,12 @@ fn peek() -> Result<Saved> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Saved::default()),
         Err(e) => return Err(e.into()),
     };
+    if let Some(sync) = saved.sync.as_mut() {
+        sync.server = crate::account::canonical_server_url(&sync.server);
+    }
+    for link in &mut saved.teams {
+        link.server = crate::account::canonical_server_url(&link.server);
+    }
     if let Space::Team { team_id } = &saved.space {
         if !saved.teams.iter().any(|t| &t.id == team_id && t.usable()) {
             saved.space = Space::Personal;

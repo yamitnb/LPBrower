@@ -44,13 +44,61 @@ const PORTAL_HTML = `<!DOCTYPE html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>LPBrowser Cloud — Quản lý Người dùng &amp; Cấp Key</title>
-  <link rel="icon" type="image/png" href="/favicon.png" />
+  <title>LPBrowser Cloud — Cổng Đăng nhập, Quản lý Hồ sơ &amp; Bản quyền Key</title>
+  <meta name="description" content="Hệ thống LPBrowser Cloud tại brower.phamlam.io.vn — Quản lý tài khoản người dùng, cấp và gia hạn mã Key phần mềm, đồng bộ hồ sơ trình duyệt đa thiết bị với Proxy SOCKS5 &amp; UDP an toàn." />
+  <meta name="keywords" content="LPBrowser, LPBrowser Cloud, trình duyệt chống nhận diện, antidetect browser, đồng bộ hồ sơ đám mây, quản lý key phần mềm, proxy SOCKS5 UDP, brower.phamlam.io.vn" />
+  <meta name="author" content="LPBrowser Team" />
+  <meta name="application-name" content="LPBrowser Cloud" />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0284c7" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)" />
+  <link rel="canonical" href="https://brower.phamlam.io.vn/" />
+  <link rel="icon" type="image/png" href="https://brower.phamlam.io.vn/favicon.png" />
+  <link rel="apple-touch-icon" href="https://brower.phamlam.io.vn/favicon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+
+  <!-- Open Graph / Facebook / Zalo / Telegram -->
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="vi_VN" />
+  <meta property="og:site_name" content="LPBrowser Cloud" />
+  <meta property="og:url" content="https://brower.phamlam.io.vn/" />
+  <meta property="og:title" content="LPBrowser Cloud — Quản lý Hồ sơ Trình duyệt &amp; Bản quyền Đám mây" />
+  <meta property="og:description" content="Cấp tài khoản, gia hạn mã Key và đồng bộ hồ sơ trình duyệt đa thiết bị an toàn, hỗ trợ Proxy SOCKS5/UDP và tách biệt dữ liệu theo từng người dùng tại brower.phamlam.io.vn." />
+  <meta property="og:image" content="https://brower.phamlam.io.vn/og-image.jpg" />
+  <meta property="og:image:secure_url" content="https://brower.phamlam.io.vn/og-image.jpg" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="LPBrowser Cloud — Nền tảng Quản lý Hồ sơ Trình duyệt &amp; Bản quyền Đám mây tại brower.phamlam.io.vn" />
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:url" content="https://brower.phamlam.io.vn/" />
+  <meta name="twitter:title" content="LPBrowser Cloud — Quản lý Hồ sơ Trình duyệt &amp; Bản quyền Đám mây" />
+  <meta name="twitter:description" content="Cổng đăng nhập quản trị, cấp Key bản quyền và đồng bộ hồ sơ trình duyệt LPBrowser đám mây tại brower.phamlam.io.vn." />
+  <meta name="twitter:image" content="https://brower.phamlam.io.vn/og-image.jpg" />
+  <meta name="twitter:image:alt" content="LPBrowser Cloud — Nền tảng Quản lý Hồ sơ Trình duyệt &amp; Bản quyền Đám mây" />
+
+  <!-- Structured Data (JSON-LD) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "LPBrowser Cloud",
+    "url": "https://brower.phamlam.io.vn/",
+    "image": "https://brower.phamlam.io.vn/og-image.jpg",
+    "description": "Hệ thống quản lý người dùng, cấp và gia hạn mã Key phần mềm, đồng bộ hồ sơ trình duyệt đa thiết bị an toàn trên hạ tầng Cloudflare.",
+    "applicationCategory": "BusinessApplication",
+    "operatingSystem": "Windows, macOS",
+    "inLanguage": "vi"
+  }
+  </script>
+
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
-    /* Hallmark - pre-emit critique: P5 H5 E5 S5 R5 V4 */
+    /* Hallmark - pre-emit critique: P5 H5 E5 S5 R5 V5 */
     :root {
       --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -61,6 +109,12 @@ const PORTAL_HTML = `<!DOCTYPE html>
       --color-surface-hover: #f1f5f9;
       --color-border: #e2e8f0;
       --color-border-strong: #cbd5e1;
+      --color-stage-bg: #070d1c;
+      --color-stage-surface: rgba(15, 23, 42, 0.72);
+      --color-stage-border: rgba(148, 163, 184, 0.2);
+      --color-stage-ink: #f8fafc;
+      --color-stage-muted: #cbd5e1;
+      --color-stage-soft: #94a3b8;
 
       --color-ink: #0f172a;
       --color-ink-2: #475569;
@@ -83,9 +137,9 @@ const PORTAL_HTML = `<!DOCTYPE html>
       --color-danger-soft: #fef2f2;
       --color-neutral-soft: #f1f5f9;
 
-      --color-backdrop: rgba(15, 23, 42, 0.48);
+      --color-backdrop: rgba(15, 23, 42, 0.52);
       --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
-      --shadow-modal: 0 20px 48px rgba(15, 23, 42, 0.18);
+      --shadow-modal: 0 20px 48px rgba(15, 23, 42, 0.22);
 
       --radius-sm: 8px;
       --radius-md: 12px;
@@ -122,9 +176,9 @@ const PORTAL_HTML = `<!DOCTYPE html>
       --color-danger-soft: rgba(248, 113, 113, 0.14);
       --color-neutral-soft: #1e293b;
 
-      --color-backdrop: rgba(2, 6, 23, 0.72);
+      --color-backdrop: rgba(2, 6, 23, 0.76);
       --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
-      --shadow-modal: 0 24px 56px rgba(0, 0, 0, 0.55);
+      --shadow-modal: 0 24px 56px rgba(0, 0, 0, 0.58);
     }
 
     *, *::before, *::after {
@@ -165,7 +219,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
 
     .mono {
       font-family: var(--font-mono);
-      font-size: 12.5px;
+      font-size: 12px;
     }
 
     .tabular {
@@ -205,12 +259,25 @@ const PORTAL_HTML = `<!DOCTYPE html>
       padding: 0 10px;
       font-size: 12px;
     }
+    .btn-xs {
+      height: 26px;
+      padding: 0 8px;
+      font-size: 11.5px;
+    }
     .btn-primary {
       background: var(--color-accent);
       color: var(--color-accent-ink);
     }
     .btn-primary:hover:not(:disabled) {
       background: var(--color-accent-hover);
+    }
+    .btn-soft {
+      background: var(--color-accent-soft);
+      color: var(--color-accent);
+      border-color: transparent;
+    }
+    .btn-soft:hover:not(:disabled) {
+      border-color: var(--color-accent);
     }
     .btn-outline {
       background: var(--color-surface);
@@ -251,14 +318,14 @@ const PORTAL_HTML = `<!DOCTYPE html>
     }
     .input, .select {
       width: 100%;
-      height: 38px;
+      height: 36px;
       padding: 0 12px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--color-border-strong);
       background: var(--color-surface);
       color: var(--color-ink);
       font-family: var(--font-sans);
-      font-size: 13.5px;
+      font-size: 13px;
       transition: border-color 0.15s ease;
     }
     .input:focus, .select:focus {
@@ -284,44 +351,370 @@ const PORTAL_HTML = `<!DOCTYPE html>
       border-color: transparent;
     }
 
-    /* Auth Gate */
+    /* Vivid Split-Stage Auth Gate */
     .auth-shell {
       min-height: 100vh;
+      display: grid;
+      grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.88fr);
+      background: var(--color-bg);
+    }
+    @media (max-width: 960px) {
+      .auth-shell {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    .auth-stage {
+      position: relative;
+      overflow: hidden;
+      background:
+        radial-gradient(680px 420px at 14% 12%, rgba(2, 132, 199, 0.24), transparent 65%),
+        radial-gradient(560px 440px at 88% 82%, rgba(109, 40, 217, 0.22), transparent 65%),
+        radial-gradient(420px 320px at 65% 20%, rgba(5, 150, 105, 0.14), transparent 65%),
+        var(--color-stage-bg);
+      color: var(--color-stage-ink);
+      padding: 36px 44px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .auth-stage::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+      background-size: 36px 36px;
+      mask-image: radial-gradient(ellipse at center, black 35%, transparent 85%);
+      pointer-events: none;
+    }
+    .auth-stage > * {
+      position: relative;
+      z-index: 1;
+    }
+    @media (max-width: 960px) {
+      .auth-stage {
+        padding: 24px 20px;
+        gap: 18px;
+      }
+    }
+
+    .stage-top {
       display: flex;
       align-items: center;
-      justify-content: center;
-      padding: 20px;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
     }
+    .stage-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+    }
+    .stage-brand img {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(2, 132, 199, 0.35);
+    }
+    .stage-brand-text {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+    .stage-brand-name {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      color: var(--color-stage-ink);
+    }
+    .stage-brand-sub {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--color-stage-soft);
+    }
+
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 12px;
+      border-radius: var(--radius-pill);
+      background: var(--color-stage-surface);
+      border: 1px solid var(--color-stage-border);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--color-stage-muted);
+      backdrop-filter: blur(8px);
+    }
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--color-brand-c);
+      box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7);
+      animation: livePulse 2.2s infinite;
+      flex-shrink: 0;
+    }
+    @keyframes livePulse {
+      0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.65); }
+      70% { box-shadow: 0 0 0 8px rgba(52, 211, 153, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+    }
+    @keyframes heroFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .pulse-dot, .stage-figure img { animation: none !important; }
+    }
+
+    .stage-copy {
+      max-width: 580px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .stage-copy h1 {
+      font-size: clamp(24px, 3vw, 36px);
+      font-weight: 800;
+      line-height: 1.18;
+      color: var(--color-stage-ink);
+    }
+    .stage-copy p {
+      margin: 0;
+      font-size: 14.5px;
+      line-height: 1.62;
+      color: var(--color-stage-muted);
+    }
+
+    .stage-figure {
+      margin: 0;
+      position: relative;
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      border: 1px solid var(--color-stage-border);
+      background: var(--color-stage-surface);
+      box-shadow: 0 24px 60px rgba(2, 6, 23, 0.55);
+      max-width: 640px;
+    }
+    .stage-figure img {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      animation: heroFloat 7s ease-in-out infinite;
+    }
+    .stage-figure figcaption {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: rgba(7, 13, 28, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      backdrop-filter: blur(10px);
+      font-size: 12px;
+      color: var(--color-stage-muted);
+    }
+    .stage-figure figcaption strong {
+      color: var(--color-stage-ink);
+      font-weight: 600;
+    }
+
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      max-width: 640px;
+    }
+    @media (max-width: 640px) {
+      .feature-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+    .feat-card {
+      padding: 12px 13px;
+      border-radius: var(--radius-md);
+      background: var(--color-stage-surface);
+      border: 1px solid var(--color-stage-border);
+      backdrop-filter: blur(8px);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .feat-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--color-brand-a);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .feat-card h3 {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--color-stage-ink);
+    }
+    .feat-card p {
+      margin: 0;
+      font-size: 11.8px;
+      line-height: 1.48;
+      color: var(--color-stage-soft);
+    }
+
+    .auth-panel {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 24px;
+      position: relative;
+    }
+    .auth-panel-top {
+      position: absolute;
+      top: 18px;
+      right: 20px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    @media (max-width: 960px) {
+      .auth-panel {
+        padding: 24px 16px 40px;
+      }
+      .auth-panel-top {
+        position: static;
+        width: 100%;
+        max-width: 440px;
+        justify-content: flex-end;
+        margin-bottom: 12px;
+      }
+    }
+
     .auth-card {
       width: 100%;
-      max-width: 420px;
+      max-width: 440px;
       background: var(--color-surface);
       border: 1px solid var(--color-border);
       border-radius: var(--radius-lg);
       box-shadow: var(--shadow-card);
-      padding: 32px 28px;
-    }
-    .auth-brand {
+      padding: 30px 28px;
       display: flex;
       flex-direction: column;
+      gap: 16px;
+    }
+    .auth-card-head {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .auth-kicker {
+      display: inline-flex;
       align-items: center;
-      text-align: center;
-      margin-bottom: 24px;
+      gap: 6px;
+      align-self: flex-start;
+      padding: 3px 10px;
+      border-radius: var(--radius-pill);
+      background: var(--color-accent-soft);
+      color: var(--color-accent);
+      font-size: 11.5px;
+      font-weight: 700;
     }
-    .auth-brand img {
-      width: 52px;
-      height: 52px;
-      margin-bottom: 12px;
-    }
-    .auth-brand h1 {
-      font-size: 21px;
+    .auth-card-head h2 {
+      font-size: 22px;
       font-weight: 800;
-      margin-bottom: 4px;
+      color: var(--color-ink);
     }
-    .auth-brand p {
+    .auth-card-head p {
       margin: 0;
       font-size: 13px;
       color: var(--color-ink-3);
+      line-height: 1.5;
+    }
+    .pass-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .pass-wrap .input {
+      padding-right: 42px;
+    }
+    .pass-toggle {
+      position: absolute;
+      right: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--color-ink-3);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .pass-toggle:hover {
+      background: var(--color-surface-hover);
+      color: var(--color-ink);
+    }
+    .caps-hint {
+      font-size: 11.5px;
+      color: var(--color-warning);
+      font-weight: 600;
+    }
+    .server-box {
+      padding: 11px 13px;
+      border-radius: var(--radius-md);
+      background: var(--color-surface-subtle);
+      border: 1px solid var(--color-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .server-box-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .server-box-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--color-ink-3);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .server-box-url {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--color-ink);
+      overflow-wrap: anywhere;
+    }
+    .auth-footnote {
+      font-size: 12px;
+      color: var(--color-ink-3);
+      text-align: center;
+      line-height: 1.5;
+      margin: 0;
     }
 
     /* App Layout */
@@ -333,7 +726,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
       border-bottom: 1px solid var(--color-border);
     }
     .topbar-inner {
-      max-width: 1240px;
+      max-width: 1320px;
       margin: 0 auto;
       padding: 12px 20px;
       display: flex;
@@ -347,6 +740,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
       align-items: center;
       gap: 10px;
       min-width: 0;
+      flex-wrap: wrap;
     }
     .brand-row img {
       width: 32px;
@@ -367,6 +761,14 @@ const PORTAL_HTML = `<!DOCTYPE html>
       font-family: var(--font-mono);
       font-size: 11.5px;
     }
+    .status-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--color-success);
+      margin-right: 5px;
+    }
     .topbar-actions {
       display: flex;
       align-items: center;
@@ -375,12 +777,12 @@ const PORTAL_HTML = `<!DOCTYPE html>
     }
 
     .container {
-      max-width: 1240px;
+      max-width: 1320px;
       margin: 0 auto;
-      padding: 24px 20px 56px;
+      padding: 20px 20px 56px;
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      gap: 16px;
     }
 
     /* Stats */
@@ -389,12 +791,12 @@ const PORTAL_HTML = `<!DOCTYPE html>
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 12px;
     }
-    @media (max-width: 860px) {
+    @media (max-width: 960px) {
       .stats-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
-    @media (max-width: 440px) {
+    @media (max-width: 480px) {
       .stats-grid {
         grid-template-columns: minmax(0, 1fr);
       }
@@ -403,24 +805,68 @@ const PORTAL_HTML = `<!DOCTYPE html>
       background: var(--color-surface);
       border: 1px solid var(--color-border);
       border-radius: var(--radius-md);
-      padding: 16px 18px;
+      padding: 15px 17px;
       box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
     }
     .stat-label {
-      font-size: 12.5px;
-      font-weight: 500;
+      font-size: 12px;
+      font-weight: 600;
       color: var(--color-ink-3);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
     }
     .stat-value {
-      margin-top: 6px;
       font-size: 26px;
       font-weight: 800;
       line-height: 1.15;
+      margin-top: 2px;
     }
     .stat-sub {
-      margin-top: 4px;
       font-size: 12px;
       color: var(--color-ink-3);
+      line-height: 1.4;
+    }
+
+    /* System Detail Strip */
+    .sys-strip {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      padding: 11px 16px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .sys-metrics {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: var(--color-ink-2);
+    }
+    .sys-metric {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .sys-metric strong {
+      color: var(--color-ink);
+      font-weight: 700;
+    }
+    .sys-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
     /* Toolbar */
@@ -453,18 +899,42 @@ const PORTAL_HTML = `<!DOCTYPE html>
       border-radius: 6px;
       cursor: pointer;
       white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
     .tab-btn.active {
       background: var(--color-accent-soft);
       color: var(--color-accent);
+    }
+    .tab-count {
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: var(--radius-pill);
+      background: var(--color-surface-subtle);
+      color: var(--color-ink-3);
+      font-weight: 700;
+    }
+    .tab-btn.active .tab-count {
+      background: var(--color-accent);
+      color: var(--color-accent-ink);
     }
     .search-wrap {
       display: flex;
       align-items: center;
       gap: 8px;
       flex: 1;
-      min-width: 240px;
-      max-width: 400px;
+      min-width: 260px;
+      max-width: 560px;
+      flex-wrap: wrap;
+    }
+    .search-wrap .input {
+      flex: 1;
+      min-width: 180px;
+    }
+    .search-wrap .select {
+      width: auto;
+      min-width: 165px;
     }
 
     /* Table / Cards */
@@ -477,7 +947,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
     }
     .table-head {
       display: grid;
-      grid-template-columns: minmax(220px, 2.1fr) minmax(150px, 1.2fr) minmax(140px, 1.1fr) auto;
+      grid-template-columns: minmax(230px, 2.2fr) minmax(160px, 1.25fr) minmax(180px, 1.4fr) minmax(150px, 1.1fr) auto;
       gap: 14px;
       padding: 11px 18px;
       background: var(--color-surface-subtle);
@@ -490,7 +960,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
     }
     .user-row {
       display: grid;
-      grid-template-columns: minmax(220px, 2.1fr) minmax(150px, 1.2fr) minmax(140px, 1.1fr) auto;
+      grid-template-columns: minmax(230px, 2.2fr) minmax(160px, 1.25fr) minmax(180px, 1.4fr) minmax(150px, 1.1fr) auto;
       gap: 14px;
       align-items: center;
       padding: 14px 18px;
@@ -503,7 +973,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
     .user-row:hover {
       background: var(--color-surface-subtle);
     }
-    @media (max-width: 860px) {
+    @media (max-width: 1040px) {
       .table-head {
         display: none;
       }
@@ -513,47 +983,127 @@ const PORTAL_HTML = `<!DOCTYPE html>
       }
     }
 
-    .user-name {
+    .user-head-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .user-name-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      font-family: var(--font-sans);
       font-size: 14.5px;
       font-weight: 700;
       color: var(--color-ink);
+      cursor: pointer;
+      text-align: left;
+    }
+    .user-name-btn:hover {
+      color: var(--color-accent);
+      text-decoration: underline;
+    }
+    .id-chip {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--color-neutral-soft);
+      color: var(--color-ink-3);
+      border: none;
+      cursor: pointer;
+    }
+    .id-chip:hover {
+      color: var(--color-accent);
     }
     .ident-line {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 8px;
-      margin-top: 3px;
+      gap: 6px;
+      margin-top: 4px;
     }
     .copy-chip {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      padding: 2px 8px;
+      padding: 2px 7px;
       border-radius: 6px;
       border: 1px solid var(--color-border);
       background: var(--color-surface-subtle);
       color: var(--color-ink-2);
       font-size: 12px;
       cursor: pointer;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .copy-chip:hover {
       border-color: var(--color-accent);
       color: var(--color-accent);
     }
+    .meta-sub {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 5px;
+      font-size: 11.5px;
+      color: var(--color-ink-3);
+    }
     .note-text {
       margin-top: 4px;
       font-size: 12px;
-      color: var(--color-ink-3);
+      color: var(--color-ink-2);
+      background: var(--color-surface-subtle);
+      border-left: 2px solid var(--color-accent);
+      padding: 3px 8px;
+      border-radius: 0 6px 6px 0;
+    }
+
+    /* Progress bar */
+    .progress-track {
+      width: 100%;
+      max-width: 160px;
+      height: 6px;
+      border-radius: var(--radius-pill);
+      background: var(--color-neutral-soft);
+      overflow: hidden;
+      margin-top: 3px;
+    }
+    .progress-fill {
+      height: 100%;
+      border-radius: var(--radius-pill);
+      background: var(--color-accent);
+      transition: width 0.25s ease;
+    }
+    .progress-fill.warn { background: var(--color-warning); }
+    .progress-fill.danger { background: var(--color-danger); }
+    .progress-fill.ok { background: var(--color-success); }
+
+    .mini-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 5px;
+    }
+    .mini-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 5px;
+      background: var(--color-neutral-soft);
+      color: var(--color-ink-2);
     }
 
     /* Badges */
     .badge {
       display: inline-flex;
       align-items: center;
+      gap: 5px;
       padding: 2px 9px;
       border-radius: var(--radius-pill);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 600;
       white-space: nowrap;
     }
@@ -573,13 +1123,17 @@ const PORTAL_HTML = `<!DOCTYPE html>
       background: var(--color-neutral-soft);
       color: var(--color-ink-3);
     }
+    .badge-accent {
+      background: var(--color-accent-soft);
+      color: var(--color-accent);
+    }
 
     /* Switch */
     .switch {
       position: relative;
       display: inline-block;
-      width: 38px;
-      height: 22px;
+      width: 36px;
+      height: 20px;
       flex-shrink: 0;
     }
     .switch input {
@@ -598,8 +1152,8 @@ const PORTAL_HTML = `<!DOCTYPE html>
     .slider::before {
       content: "";
       position: absolute;
-      width: 16px;
-      height: 16px;
+      width: 14px;
+      height: 14px;
       left: 3px;
       top: 3px;
       background: #ffffff;
@@ -617,10 +1171,10 @@ const PORTAL_HTML = `<!DOCTYPE html>
       display: flex;
       align-items: center;
       justify-content: flex-end;
-      gap: 8px;
+      gap: 6px;
       flex-wrap: wrap;
     }
-    @media (max-width: 860px) {
+    @media (max-width: 1040px) {
       .row-actions {
         justify-content: flex-start;
       }
@@ -650,7 +1204,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
     }
     .modal {
       width: 100%;
-      max-width: 520px;
+      max-width: 540px;
       max-height: calc(100vh - 32px);
       overflow-y: auto;
       background: var(--color-surface);
@@ -661,6 +1215,9 @@ const PORTAL_HTML = `<!DOCTYPE html>
       display: flex;
       flex-direction: column;
       gap: 14px;
+    }
+    .modal.modal-wide {
+      max-width: 820px;
     }
     .modal-head {
       display: flex;
@@ -676,6 +1233,16 @@ const PORTAL_HTML = `<!DOCTYPE html>
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 680px) {
+      .grid-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
     }
     @media (max-width: 520px) {
       .grid-2 {
@@ -695,8 +1262,9 @@ const PORTAL_HTML = `<!DOCTYPE html>
       align-items: center;
       justify-content: flex-end;
       gap: 8px;
-      padding-top: 6px;
+      padding-top: 8px;
       border-top: 1px solid var(--color-border);
+      flex-wrap: wrap;
     }
 
     .handover-box {
@@ -724,6 +1292,93 @@ const PORTAL_HTML = `<!DOCTYPE html>
       word-break: break-all;
     }
 
+    /* Detail inspector styles */
+    .detail-kpi {
+      background: var(--color-surface-subtle);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+    }
+    .detail-kpi-label {
+      font-size: 11.5px;
+      color: var(--color-ink-3);
+      font-weight: 600;
+    }
+    .detail-kpi-val {
+      margin-top: 3px;
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--color-ink);
+    }
+    .detail-kpi-sub {
+      font-size: 11.5px;
+      color: var(--color-ink-3);
+      margin-top: 2px;
+    }
+    .detail-tabs {
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid var(--color-border);
+      padding-bottom: 8px;
+      overflow-x: auto;
+    }
+    .detail-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    .detail-table th {
+      text-align: left;
+      padding: 8px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--color-ink-3);
+      background: var(--color-surface-subtle);
+      border-bottom: 1px solid var(--color-border);
+    }
+    .detail-table td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--color-border);
+      vertical-align: middle;
+    }
+    .detail-table tr:last-child td {
+      border-bottom: none;
+    }
+    .table-scroll {
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      overflow-x: auto;
+      max-height: 340px;
+      overflow-y: auto;
+    }
+    .res-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 600px) {
+      .res-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    .res-cell {
+      padding: 9px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--color-border);
+      background: var(--color-surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+    }
+    .res-cell span {
+      color: var(--color-ink-3);
+    }
+    .res-cell strong {
+      font-weight: 700;
+    }
+
     /* Toast */
     .toast {
       position: fixed;
@@ -741,40 +1396,126 @@ const PORTAL_HTML = `<!DOCTYPE html>
   </style>
 </head>
 <body>
-  <!-- Auth Gate -->
+  <!-- Vivid Split-Stage Auth Gate -->
   <div id="authView" class="auth-shell">
-    <div class="auth-card">
-      <div class="auth-brand">
-        <img src="/favicon.png" alt="LPBrowser" />
-        <h1><span class="brand-grad">LP</span>Browser Cloud</h1>
-        <p>Hệ thống Quản lý Người dùng &amp; Cấp Key Phần mềm</p>
+    <section class="auth-stage" aria-label="Giới thiệu LPBrowser Cloud">
+      <div class="stage-top">
+        <div class="stage-brand">
+          <img src="/favicon.png" alt="Biểu tượng LPBrowser Cloud" width="40" height="40" />
+          <div class="stage-brand-text">
+            <span class="stage-brand-name"><span class="brand-grad">LP</span>Browser Cloud</span>
+            <span class="stage-brand-sub">Cổng quản trị &amp; đồng bộ đám mây</span>
+          </div>
+        </div>
+        <div class="live-pill">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span id="stageHealthText">brower.phamlam.io.vn — Đang kiểm tra…</span>
+        </div>
       </div>
 
-      <div id="authError" class="alert alert-error hidden" style="margin-bottom: 14px;"></div>
-
-      <form id="loginForm" style="display: flex; flex-direction: column; gap: 14px;">
-        <div class="field">
-          <label for="loginIdent">Tài khoản hoặc Email</label>
-          <input id="loginIdent" class="input" type="text" placeholder="Nhập username hoặc email…" autocomplete="username" required />
-        </div>
-        <div class="field">
-          <label for="loginPass">Mật khẩu / Key truy cập</label>
-          <input id="loginPass" class="input" type="password" placeholder="Nhập mật khẩu hoặc mã key…" autocomplete="current-password" required />
-        </div>
-        <button id="loginBtn" type="submit" class="btn btn-primary" style="width: 100%; margin-top: 4px;">
-          Đăng nhập quản trị
-        </button>
-      </form>
-
-      <!-- Shown if a regular (non-admin) user checks their key status on web -->
-      <div id="memberInfoCard" class="hidden" style="display: flex; flex-direction: column; gap: 12px;">
-        <div class="handover-box" id="memberInfoBody"></div>
-        <p style="margin: 0; font-size: 12.5px; color: var(--color-ink-3); text-align: center;">
-          Tài khoản của bạn đang hoạt động tốt. Vui lòng mở ứng dụng <strong>LPBrowser</strong> trên máy tính để đăng nhập và đồng bộ hồ sơ.
+      <div class="stage-copy">
+        <h1>Quản lý Hồ sơ Trình duyệt &amp; <span class="brand-grad">Bản quyền Đám mây</span></h1>
+        <p>
+          Nền tảng quản trị tập trung cho phần mềm <strong>LPBrowser</strong>. Cấp tài khoản theo username hoặc email, quản lý thời hạn mã Key, kiểm soát thiết bị truy cập và đồng bộ hồ sơ đa máy tính an toàn trên hạ tầng Cloudflare.
         </p>
-        <button id="memberLogoutBtn" type="button" class="btn btn-outline" style="width: 100%;">Đăng xuất</button>
       </div>
-    </div>
+
+      <figure class="stage-figure">
+        <img
+          src="/hero-visual.jpg"
+          width="960"
+          height="540"
+          alt="Minh họa hạ tầng LPBrowser Cloud — Bảo vệ dấu vân tay trình duyệt, định tuyến Proxy SOCKS5/UDP và đồng bộ hồ sơ đám mây đa thiết bị"
+          fetchpriority="high"
+        />
+        <figcaption>
+          <span><strong>Hạ tầng đám mây biệt lập</strong> — Mỗi tài khoản sở hữu không gian lưu trữ riêng</span>
+          <span class="mono" style="color: var(--color-brand-c);">TLS 1.3 / Cloudflare Edge</span>
+        </figcaption>
+      </figure>
+
+      <div class="feature-grid">
+        <div class="feat-card">
+          <span class="feat-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+          </span>
+          <h3>Đồng bộ Thời gian thực</h3>
+          <p>Hồ sơ, Cookie, dấu trang, thư mục và tiện ích mở rộng tự động cập nhật xuyên suốt nhiều máy tính.</p>
+        </div>
+        <div class="feat-card">
+          <span class="feat-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+          </span>
+          <h3>Proxy SOCKS5 &amp; Chống rò rỉ</h3>
+          <p>Định tuyến TCP/UDP đầy đủ, bảo vệ WebRTC, DNS và dấu vân tay phần cứng chuyên sâu cho từng hồ sơ.</p>
+        </div>
+        <div class="feat-card">
+          <span class="feat-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+          </span>
+          <h3>Cấp Key &amp; Kiểm soát Phiên</h3>
+          <p>Quản lý hạn mức hồ sơ, gia hạn bản quyền nhanh, giám sát thiết bị và thu hồi phiên đăng nhập tức thì.</p>
+        </div>
+      </div>
+    </section>
+
+    <main class="auth-panel">
+      <div class="auth-panel-top">
+        <button id="authThemeBtn" type="button" class="btn btn-outline btn-sm">Chế độ Tối</button>
+      </div>
+
+      <div class="auth-card">
+        <div class="auth-card-head">
+          <span class="auth-kicker">Cổng xác thực LPBrowser</span>
+          <h2>Đăng nhập hệ thống</h2>
+          <p>Sử dụng tài khoản quản trị để cấp Key hoặc đăng nhập tài khoản khách hàng để tra cứu hạn sử dụng bản quyền.</p>
+        </div>
+
+        <div id="authError" class="alert alert-error hidden"></div>
+
+        <form id="loginForm" style="display: flex; flex-direction: column; gap: 14px;">
+          <div class="field">
+            <label for="loginIdent">Tên đăng nhập hoặc Email</label>
+            <input id="loginIdent" class="input" type="text" placeholder="Ví dụ: admin hoặc email@domain.com…" autocomplete="username" required />
+          </div>
+          <div class="field">
+            <label for="loginPass">Mật khẩu / Mã Key truy cập</label>
+            <div class="pass-wrap">
+              <input id="loginPass" class="input" type="password" placeholder="Nhập mật khẩu hoặc mã Key LPB-XXXX…" autocomplete="current-password" required />
+              <button id="togglePassBtn" type="button" class="pass-toggle" aria-label="Hiện hoặc ẩn mật khẩu" title="Hiện / ẩn mật khẩu">
+                <svg id="eyeShowIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg id="eyeHideIcon" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
+              </button>
+            </div>
+            <span id="capsWarning" class="caps-hint hidden">Lưu ý: Phím Caps Lock đang bật</span>
+          </div>
+          <button id="loginBtn" type="submit" class="btn btn-primary" style="width: 100%; height: 40px; font-size: 13.5px; margin-top: 2px;">
+            Đăng nhập vào LPBrowser Cloud
+          </button>
+        </form>
+
+        <!-- Shown if a regular (non-admin) user checks their key status on web -->
+        <div id="memberInfoCard" class="hidden" style="display: flex; flex-direction: column; gap: 12px;">
+          <div class="handover-box" id="memberInfoBody"></div>
+          <p style="margin: 0; font-size: 12.5px; color: var(--color-ink-3); text-align: center;">
+            Tài khoản bản quyền của bạn đang hoạt động tốt. Mở ứng dụng <strong>LPBrowser</strong> trên máy tính để đăng nhập và đồng bộ hồ sơ đám mây.
+          </p>
+          <button id="memberLogoutBtn" type="button" class="btn btn-outline" style="width: 100%;">Đăng xuất</button>
+        </div>
+
+        <div class="server-box">
+          <div class="server-box-meta">
+            <span class="server-box-label">Máy chủ mặc định</span>
+            <span class="server-box-url">https://brower.phamlam.io.vn</span>
+          </div>
+          <button id="copyServerBtn" type="button" class="btn btn-outline btn-xs">Sao chép link</button>
+        </div>
+
+        <p class="auth-footnote">
+          Ứng dụng LPBrowser trên Windows &amp; macOS tự động kết nối tới máy chủ này mà không cần cấu hình thủ công.
+        </p>
+      </div>
+    </main>
   </div>
 
   <!-- Admin Dashboard -->
@@ -785,8 +1526,11 @@ const PORTAL_HTML = `<!DOCTYPE html>
           <img src="/favicon.png" alt="LPBrowser" />
           <span class="brand-title"><span class="brand-grad">LP</span>Browser Admin</span>
           <span id="hostBadge" class="host-pill"></span>
+          <span class="badge badge-success"><span class="status-dot"></span>Máy chủ trực tuyến</span>
         </div>
         <div class="topbar-actions">
+          <button id="recentActivityBtn" type="button" class="btn btn-outline btn-sm">Hoạt động gần đây</button>
+          <button id="exportCsvBtn" type="button" class="btn btn-outline btn-sm">Xuất CSV</button>
           <button id="themeBtn" type="button" class="btn btn-ghost btn-sm">Giao diện</button>
           <button id="adminSelfBtn" type="button" class="btn btn-outline btn-sm">Tài khoản Admin</button>
           <button id="openCreateBtn" type="button" class="btn btn-primary btn-sm">+ Cấp Tài Khoản / Key</button>
@@ -798,36 +1542,58 @@ const PORTAL_HTML = `<!DOCTYPE html>
     <main class="container">
       <section class="stats-grid">
         <div class="stat-card">
-          <div class="stat-label">Tổng tài khoản đã cấp</div>
+          <div class="stat-label"><span>Tổng tài khoản đã cấp</span><span id="statNew7d" class="badge badge-accent">+0 tuần này</span></div>
           <div id="statTotal" class="stat-value tabular">0</div>
-          <div class="stat-sub">Không gian đám mây độc lập</div>
+          <div id="statActive24h" class="stat-sub">0 người dùng hoạt động trong 24 giờ qua</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Key đang hoạt động</div>
+          <div class="stat-label"><span>Key đang hoạt động</span><span id="statSoonBadge" class="badge badge-warning hidden">0 sắp hết hạn</span></div>
           <div id="statActive" class="stat-value tabular" style="color: var(--color-success);">0</div>
-          <div id="statSoon" class="stat-sub">0 sắp hết hạn trong 7 ngày</div>
+          <div id="statInactiveLine" class="stat-sub">0 hết hạn, 0 đang tạm khóa</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Hết hạn / Đã khóa</div>
-          <div id="statInactive" class="stat-value tabular" style="color: var(--color-warning);">0</div>
-          <div class="stat-sub">Tự động chặn đăng nhập</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Tổng hồ sơ đám mây</div>
+          <div class="stat-label"><span>Hồ sơ &amp; Dữ liệu đám mây</span><span id="statStorageBadge" class="badge badge-neutral">0 MB</span></div>
           <div id="statProfiles" class="stat-value tabular">0</div>
-          <div id="statDevices" class="stat-sub">0 thiết bị đang đăng nhập</div>
+          <div id="statLeasesLine" class="stat-sub">0 hồ sơ đang mở trực tiếp trên máy khách</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label"><span>Thiết bị đang đăng nhập</span><span id="statSessionsBadge" class="badge badge-neutral">0 phiên</span></div>
+          <div id="statDevices" class="stat-value tabular" style="color: var(--color-accent);">0</div>
+          <div id="statLastSyncLine" class="stat-sub">Đồng bộ đám mây gần nhất: Chưa có</div>
+        </div>
+      </section>
+
+      <section class="sys-strip">
+        <div class="sys-metrics tabular">
+          <span class="sys-metric">Proxy đã lưu: <strong id="sysProxies">0</strong></span>
+          <span class="sys-metric">Thư mục: <strong id="sysFolders">0</strong></span>
+          <span class="sys-metric">Tiện ích mở rộng: <strong id="sysExtensions">0</strong></span>
+          <span class="sys-metric">Dấu trang: <strong id="sysBookmarks">0</strong></span>
+          <span class="sys-metric">Kịch bản tự động hóa: <strong id="sysAutomation">0</strong></span>
+          <span class="sys-metric">Thẻ: <strong id="sysTags">0</strong></span>
+        </div>
+        <div class="sys-actions">
+          <span id="sysAdminInfo" style="font-size: 12px; color: var(--color-ink-3);"></span>
         </div>
       </section>
 
       <section class="toolbar">
         <div class="tabs" role="tablist">
-          <button type="button" class="tab-btn active" data-filter="all">Tất cả</button>
-          <button type="button" class="tab-btn" data-filter="active">Đang hoạt động</button>
-          <button type="button" class="tab-btn" data-filter="soon">Sắp hết hạn</button>
-          <button type="button" class="tab-btn" data-filter="inactive">Hết hạn / Đã khóa</button>
+          <button type="button" class="tab-btn active" data-filter="all">Tất cả <span id="cntAll" class="tab-count">0</span></button>
+          <button type="button" class="tab-btn" data-filter="active">Đang hoạt động <span id="cntActive" class="tab-count">0</span></button>
+          <button type="button" class="tab-btn" data-filter="soon">Sắp hết hạn <span id="cntSoon" class="tab-count">0</span></button>
+          <button type="button" class="tab-btn" data-filter="inactive">Hết hạn / Đã khóa <span id="cntInactive" class="tab-count">0</span></button>
+          <button type="button" class="tab-btn" data-filter="online">Đang mở hồ sơ <span id="cntOnline" class="tab-count">0</span></button>
         </div>
         <div class="search-wrap">
-          <input id="searchInput" class="input" type="search" placeholder="Tìm tên, username, email, ghi chú…" />
+          <input id="searchInput" class="input" type="search" placeholder="Tìm tên, username, email, ID, ghi chú…" />
+          <select id="sortSelect" class="select" aria-label="Sắp xếp danh sách">
+            <option value="created_desc">Mới cấp gần nhất</option>
+            <option value="seen_desc">Hoạt động gần nhất</option>
+            <option value="expires_asc">Sắp hết hạn trước</option>
+            <option value="profiles_desc">Nhiều hồ sơ nhất</option>
+            <option value="storage_desc">Dung lượng lớn nhất</option>
+          </select>
           <button id="refreshBtn" type="button" class="btn btn-outline">Làm mới</button>
         </div>
       </section>
@@ -836,7 +1602,8 @@ const PORTAL_HTML = `<!DOCTYPE html>
         <div class="table-head">
           <span>Khách hàng &amp; Đăng nhập</span>
           <span>Trạng thái &amp; Thời hạn Key</span>
-          <span>Hạn mức &amp; Thiết bị</span>
+          <span>Hồ sơ &amp; Tài nguyên đám mây</span>
+          <span>Thiết bị &amp; Đồng bộ</span>
           <span style="text-align: right;">Quản lý</span>
         </div>
         <div id="userListBody"></div>
@@ -846,7 +1613,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
 
   <!-- Modal Host -->
   <div id="modalBackdrop" class="modal-backdrop hidden">
-    <div class="modal" role="dialog" aria-modal="true">
+    <div id="modalDialog" class="modal" role="dialog" aria-modal="true">
       <div class="modal-head">
         <h2 id="modalTitle">Cấp tài khoản</h2>
         <button id="modalCloseBtn" type="button" class="btn btn-ghost btn-sm">Đóng</button>
@@ -867,7 +1634,9 @@ const PORTAL_HTML = `<!DOCTYPE html>
 
       let token = localStorage.getItem(TOKEN_KEY) || "";
       let users = [];
+      let overview = null;
       let currentFilter = "all";
+      let currentSort = "created_desc";
       let searchQuery = "";
 
       const $ = (id) => document.getElementById(id);
@@ -877,15 +1646,59 @@ const PORTAL_HTML = `<!DOCTYPE html>
       function applyTheme(theme) {
         document.documentElement.setAttribute("data-theme", theme);
         localStorage.setItem(THEME_KEY, theme);
-        $("themeBtn").textContent = theme === "dark" ? "Chế độ Sáng" : "Chế độ Tối";
+        const label = theme === "dark" ? "Chế độ Sáng" : "Chế độ Tối";
+        $("themeBtn").textContent = label;
+        if ($("authThemeBtn")) $("authThemeBtn").textContent = label;
       }
       const savedTheme = localStorage.getItem(THEME_KEY) ||
         (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
       applyTheme(savedTheme);
-      $("themeBtn").addEventListener("click", () => {
+      const toggleTheme = () => {
         const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
         applyTheme(next);
-      });
+      };
+      $("themeBtn").addEventListener("click", toggleTheme);
+      if ($("authThemeBtn")) $("authThemeBtn").addEventListener("click", toggleTheme);
+
+      // Password show/hide + Caps Lock + Copy server link + live health ping
+      if ($("togglePassBtn")) {
+        $("togglePassBtn").addEventListener("click", () => {
+          const inp = $("loginPass");
+          const showing = inp.type === "text";
+          inp.type = showing ? "password" : "text";
+          $("eyeShowIcon").classList.toggle("hidden", !showing);
+          $("eyeHideIcon").classList.toggle("hidden", showing);
+          inp.focus();
+        });
+      }
+      if ($("loginPass")) {
+        const checkCaps = (e) => {
+          if (typeof e.getModifierState === "function") {
+            $("capsWarning").classList.toggle("hidden", !e.getModifierState("CapsLock"));
+          }
+        };
+        $("loginPass").addEventListener("keyup", checkCaps);
+        $("loginPass").addEventListener("keydown", checkCaps);
+      }
+      if ($("copyServerBtn")) {
+        $("copyServerBtn").addEventListener("click", () => {
+          copyText("https://brower.phamlam.io.vn", "Đã sao chép link máy chủ https://brower.phamlam.io.vn");
+        });
+      }
+      (async () => {
+        const el = $("stageHealthText");
+        if (!el) return;
+        const t0 = performance.now();
+        try {
+          const r = await fetch("/health", { cache: "no-store" });
+          const ms = Math.max(1, Math.round(performance.now() - t0));
+          el.textContent = r.ok
+            ? "brower.phamlam.io.vn — Trực tuyến (" + ms + " ms)"
+            : "brower.phamlam.io.vn — Đang kết nối";
+        } catch {
+          el.textContent = "brower.phamlam.io.vn — Đang ngoại tuyến";
+        }
+      })();
 
       let toastTimer = null;
       function showToast(msg) {
@@ -893,7 +1706,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
         el.textContent = msg;
         el.classList.remove("hidden");
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => el.classList.add("hidden"), 2400);
+        toastTimer = setTimeout(() => el.classList.add("hidden"), 2600);
       }
 
       async function copyText(text, label = "Đã sao chép") {
@@ -946,15 +1759,47 @@ const PORTAL_HTML = `<!DOCTYPE html>
         return d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
       }
 
+      function fmtDateTime(sec) {
+        if (!sec) return "Chưa có";
+        const d = new Date(sec * 1000);
+        return d.toLocaleString("vi-VN", {
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+      }
+
+      function fmtRelative(sec) {
+        if (!sec) return "Chưa có";
+        const diff = Math.floor(Date.now() / 1000) - Number(sec);
+        if (diff < 60) return "Vừa xong";
+        if (diff < 3600) return Math.floor(diff / 60) + " phút trước";
+        if (diff < 86400) return Math.floor(diff / 3600) + " giờ trước";
+        if (diff < 30 * 86400) return Math.floor(diff / 86400) + " ngày trước";
+        return fmtDate(sec);
+      }
+
+      function fmtBytes(bytes) {
+        const n = Number(bytes || 0);
+        if (!n || n <= 0) return "0 MB";
+        if (n < 1024) return n + " B";
+        if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+        if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+        return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+      }
+
       function translateApiError(data) {
         const code = data?.code || "";
         const msg = data?.error || "";
-        if (code === "invalid_credentials") return "Tài khoản, email hoặc mật khẩu không chính xác.";
-        if (code === "switched_off") return "Tài khoản này đã bị tạm khóa.";
-        if (code === "account_expired") return "Tài khoản / Key này đã hết hạn sử dụng.";
+        if (code === "invalid_credentials") return "Tên đăng nhập, email hoặc mật khẩu không chính xác.";
+        if (code === "switched_off") return "Tài khoản này đang bị tạm khóa.";
+        if (code === "account_expired") return "Tài khoản / Mã Key này đã hết hạn sử dụng.";
         if (code === "rate_limited") return "Đăng nhập sai quá nhiều lần. Vui lòng đợi 1 phút.";
-        if (code === "username_taken") return "Username này đã được sử dụng.";
+        if (code === "username_taken") return "Tên đăng nhập này đã được sử dụng.";
         if (code === "email_taken") return "Email này đã được gán cho tài khoản khác.";
+        if (code === "not_found") return "Không tìm thấy dữ liệu yêu cầu.";
         if (/invalid email/i.test(msg)) return "Địa chỉ email không hợp lệ.";
         if (/at least 6 characters/i.test(msg)) return "Mật khẩu / mã Key phải có ít nhất 6 ký tự.";
         return msg || "Không thể thực hiện yêu cầu.";
@@ -988,36 +1833,66 @@ const PORTAL_HTML = `<!DOCTYPE html>
         }
       }
 
-      function showMemberStatusCard(account) {
+      function showMemberStatusCard(account, stats) {
         $("adminView").classList.add("hidden");
         $("authView").classList.remove("hidden");
         $("loginForm").classList.add("hidden");
         $("authError").classList.add("hidden");
         const box = $("memberInfoBody");
-        const expText = account.expires_at ? fmtDate(account.expires_at) : "Vĩnh viễn";
-        const quotaText = account.max_profiles > 0 ? account.max_profiles + " hồ sơ" : "Không giới hạn";
-        box.innerHTML =
+        const now = Math.floor(Date.now() / 1000);
+        let expText = "Vĩnh viễn";
+        if (account.expires_at) {
+          const daysLeft = Math.max(0, Math.ceil((account.expires_at - now) / 86400));
+          expText = fmtDate(account.expires_at) + " (còn " + daysLeft + " ngày)";
+        }
+        const profCount = stats ? Number(stats.profile_count || 0) : 0;
+        const quotaText = account.max_profiles > 0
+          ? profCount + " / " + account.max_profiles + " hồ sơ"
+          : profCount + " hồ sơ (Không giới hạn)";
+
+        let html =
           '<div class="handover-line"><span>Tên hiển thị</span><strong>' + esc(account.name) + '</strong></div>' +
-          '<div class="handover-line"><span>Username</span><strong>@' + esc(account.username) + '</strong></div>' +
+          '<div class="handover-line"><span>Tên đăng nhập</span><strong>@' + esc(account.username) + '</strong></div>' +
           (account.email ? '<div class="handover-line"><span>Email</span><strong>' + esc(account.email) + '</strong></div>' : '') +
           '<div class="handover-line"><span>Thời hạn Key</span><strong>' + esc(expText) + '</strong></div>' +
-          '<div class="handover-line"><span>Giới hạn hồ sơ</span><strong>' + esc(quotaText) + '</strong></div>';
+          '<div class="handover-line"><span>Hồ sơ đám mây</span><strong>' + esc(quotaText) + '</strong></div>';
+
+        if (stats) {
+          html +=
+            '<div class="handover-line"><span>Dung lượng đám mây</span><strong>' + esc(fmtBytes(stats.storage_bytes)) + '</strong></div>' +
+            '<div class="handover-line"><span>Tài nguyên khác</span><strong>' +
+              Number(stats.proxy_count || 0) + ' Proxy, ' +
+              Number(stats.folder_count || 0) + ' Thư mục, ' +
+              Number(stats.extension_count || 0) + ' Tiện ích' +
+            '</strong></div>' +
+            '<div class="handover-line"><span>Thiết bị đang đăng nhập</span><strong>' +
+              Number(stats.device_count || 0) + ' thiết bị' +
+              (stats.open_lease_count > 0 ? ' (' + stats.open_lease_count + ' hồ sơ đang mở)' : '') +
+            '</strong></div>' +
+            '<div class="handover-line"><span>Đồng bộ gần nhất</span><strong>' + esc(fmtDateTime(stats.last_sync_at)) + '</strong></div>' +
+            (stats.created_at ? '<div class="handover-line"><span>Ngày cấp tài khoản</span><strong>' + esc(fmtDate(stats.created_at)) + '</strong></div>' : '');
+        }
+        box.innerHTML = html;
         $("memberInfoCard").classList.remove("hidden");
       }
 
-      async function loadUsers() {
-        const res = await api("GET", "/admin/users");
-        if (!res.ok) {
-          if (res.status === 401 || res.status === 403) {
+      async function loadAllData() {
+        const [uRes, oRes] = await Promise.all([
+          api("GET", "/admin/users"),
+          api("GET", "/admin/overview"),
+        ]);
+        if (!uRes.ok) {
+          if (uRes.status === 401 || uRes.status === 403) {
             token = "";
             localStorage.removeItem(TOKEN_KEY);
             showAuthGate("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.");
             return;
           }
-          showToast(translateApiError(res.data));
+          showToast(translateApiError(uRes.data));
           return;
         }
-        users = Array.isArray(res.data) ? res.data : [];
+        users = Array.isArray(uRes.data) ? uRes.data : [];
+        overview = oRes.ok ? oRes.data : null;
         renderDashboard();
       }
 
@@ -1032,25 +1907,89 @@ const PORTAL_HTML = `<!DOCTYPE html>
         const now = Math.floor(Date.now() / 1000);
         let activeCnt = 0;
         let soonCnt = 0;
-        let inactiveCnt = 0;
+        let expiredCnt = 0;
+        let disabledCnt = 0;
+        let onlineCnt = 0;
         let profCnt = 0;
         let devCnt = 0;
+        let storageBytes = 0;
+        let openLeases = 0;
+        let proxyCnt = 0;
+        let folderCnt = 0;
+        let extCnt = 0;
+        let bmCnt = 0;
+        let autoCnt = 0;
+        let tagCnt = 0;
+        let lastSyncMax = 0;
+        let active24h = 0;
+        let created7d = 0;
 
         for (const u of users) {
           const st = userState(u, now);
           if (st === "active" || st === "soon") activeCnt++;
           if (st === "soon") soonCnt++;
-          if (st === "expired" || st === "disabled") inactiveCnt++;
+          if (st === "expired") expiredCnt++;
+          if (st === "disabled") disabledCnt++;
+          if (Number(u.open_lease_count || 0) > 0) onlineCnt++;
           profCnt += Number(u.profile_count || 0);
           devCnt += Number(u.device_count || 0);
+          storageBytes += Number(u.storage_bytes || 0);
+          openLeases += Number(u.open_lease_count || 0);
+          proxyCnt += Number(u.proxy_count || 0);
+          folderCnt += Number(u.folder_count || 0);
+          extCnt += Number(u.extension_count || 0);
+          bmCnt += Number(u.bookmark_count || 0);
+          autoCnt += Number(u.automation_count || 0);
+          tagCnt += Number(u.tag_count || 0);
+          if (u.last_sync_at && Number(u.last_sync_at) > lastSyncMax) lastSyncMax = Number(u.last_sync_at);
+          if (u.last_seen_at && now - Number(u.last_seen_at) <= 86400) active24h++;
+          if (u.created_at && now - Number(u.created_at) <= 7 * 86400) created7d++;
         }
 
+        const inactiveCnt = expiredCnt + disabledCnt;
+
         $("statTotal").textContent = String(users.length);
+        $("statNew7d").textContent = "+" + (overview?.users?.created_7d ?? created7d) + " tuần này";
+        $("statActive24h").textContent = (overview?.users?.active_24h ?? active24h) + " tài khoản hoạt động trong 24 giờ qua";
+
         $("statActive").textContent = String(activeCnt);
-        $("statSoon").textContent = soonCnt + " tài khoản sắp hết hạn (≤ 7 ngày)";
-        $("statInactive").textContent = String(inactiveCnt);
-        $("statProfiles").textContent = String(profCnt);
-        $("statDevices").textContent = devCnt + " thiết bị đang có phiên đăng nhập";
+        if (soonCnt > 0) {
+          $("statSoonBadge").textContent = soonCnt + " sắp hết hạn";
+          $("statSoonBadge").classList.remove("hidden");
+        } else {
+          $("statSoonBadge").classList.add("hidden");
+        }
+        $("statInactiveLine").textContent = expiredCnt + " hết hạn, " + disabledCnt + " đang tạm khóa";
+
+        $("statProfiles").textContent = String(overview?.resources?.profiles ?? profCnt);
+        $("statStorageBadge").textContent = fmtBytes(overview?.resources?.storage_bytes ?? storageBytes);
+        $("statLeasesLine").textContent = (overview?.resources?.open_leases ?? openLeases) + " hồ sơ đang mở trực tiếp trên máy khách";
+
+        $("statDevices").textContent = String(overview?.resources?.active_devices ?? devCnt);
+        $("statSessionsBadge").textContent = (overview?.resources?.active_sessions ?? devCnt) + " phiên";
+        const lastSyncVal = overview?.resources?.last_sync_at || lastSyncMax || null;
+        $("statLastSyncLine").textContent = "Đồng bộ gần nhất: " + fmtRelative(lastSyncVal);
+
+        $("sysProxies").textContent = String(overview?.resources?.proxies ?? proxyCnt);
+        $("sysFolders").textContent = String(overview?.resources?.folders ?? folderCnt);
+        $("sysExtensions").textContent = String(overview?.resources?.extensions ?? extCnt);
+        $("sysBookmarks").textContent = String(overview?.resources?.bookmarks ?? bmCnt);
+        $("sysAutomation").textContent = String(overview?.resources?.automation ?? autoCnt);
+        $("sysTags").textContent = String(overview?.resources?.tags ?? tagCnt);
+
+        if (overview?.server) {
+          const adm = overview.server;
+          $("sysAdminInfo").textContent =
+            "Admin: @" + adm.admin_username +
+            (adm.admin_profile_count > 0 ? " (" + adm.admin_profile_count + " hồ sơ riêng, " + fmtBytes(adm.admin_storage_bytes) + ")" : "");
+        }
+
+        // Tab counts
+        $("cntAll").textContent = String(users.length);
+        $("cntActive").textContent = String(activeCnt);
+        $("cntSoon").textContent = String(soonCnt);
+        $("cntInactive").textContent = String(inactiveCnt);
+        $("cntOnline").textContent = String(onlineCnt);
 
         const q = searchQuery.trim().toLowerCase();
         const filtered = users.filter((u) => {
@@ -1058,13 +1997,27 @@ const PORTAL_HTML = `<!DOCTYPE html>
           if (currentFilter === "active" && st !== "active" && st !== "soon") return false;
           if (currentFilter === "soon" && st !== "soon") return false;
           if (currentFilter === "inactive" && st !== "expired" && st !== "disabled") return false;
+          if (currentFilter === "online" && Number(u.open_lease_count || 0) <= 0) return false;
           if (!q) return true;
           return (
+            (u.id || "").toLowerCase().includes(q) ||
             (u.name || "").toLowerCase().includes(q) ||
             (u.username || "").toLowerCase().includes(q) ||
             (u.email || "").toLowerCase().includes(q) ||
             (u.note || "").toLowerCase().includes(q)
           );
+        });
+
+        filtered.sort((a, b) => {
+          if (currentSort === "seen_desc") return Number(b.last_seen_at || 0) - Number(a.last_seen_at || 0);
+          if (currentSort === "profiles_desc") return Number(b.profile_count || 0) - Number(a.profile_count || 0);
+          if (currentSort === "storage_desc") return Number(b.storage_bytes || 0) - Number(a.storage_bytes || 0);
+          if (currentSort === "expires_asc") {
+            const ea = a.expires_at ? Number(a.expires_at) : Number.MAX_SAFE_INTEGER;
+            const eb = b.expires_at ? Number(b.expires_at) : Number.MAX_SAFE_INTEGER;
+            return ea - eb;
+          }
+          return Number(b.created_at || 0) - Number(a.created_at || 0);
         });
 
         const container = $("userListBody");
@@ -1076,7 +2029,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
         }
         if (filtered.length === 0) {
           container.innerHTML =
-            '<div class="empty-box"><h3>Không tìm thấy kết quả phù hợp</h3><p>Hãy thử từ khóa hoặc bộ lọc khác.</p></div>';
+            '<div class="empty-box"><h3>Không tìm thấy tài khoản phù hợp</h3><p>Hãy thử từ khóa hoặc bộ lọc khác.</p></div>';
           return;
         }
 
@@ -1093,49 +2046,93 @@ const PORTAL_HTML = `<!DOCTYPE html>
                     : '<span class="badge badge-success">Hoạt động</span>';
 
             let expDetail = "Vĩnh viễn";
+            let expBarHtml = "";
             if (u.expires_at) {
               const days = Math.max(0, Math.ceil((u.expires_at - now) / 86400));
               expDetail =
                 st === "expired"
-                  ? "Hết hạn " + fmtDate(u.expires_at)
+                  ? "Hết hạn ngày " + fmtDate(u.expires_at)
                   : "Còn " + days + " ngày (" + fmtDate(u.expires_at) + ")";
+              const totalSpan = Math.max(86400, Number(u.expires_at) - Number(u.created_at || (u.expires_at - 30 * 86400)));
+              const remPct = Math.max(0, Math.min(100, Math.round(((Number(u.expires_at) - now) / totalSpan) * 100)));
+              const barCls = st === "expired" ? "danger" : st === "soon" ? "warn" : "ok";
+              expBarHtml = '<div class="progress-track"><div class="progress-fill ' + barCls + '" style="width:' + remPct + '%"></div></div>';
             }
 
             const showEmail = u.email && u.email.toLowerCase() !== (u.username || "").toLowerCase();
+            const profCount = Number(u.profile_count || 0);
+            const maxProf = Number(u.max_profiles || 0);
             const quotaStr =
-              u.max_profiles > 0
-                ? u.profile_count + " / " + u.max_profiles + " hồ sơ"
-                : u.profile_count + " hồ sơ (Không giới hạn)";
+              maxProf > 0
+                ? profCount + " / " + maxProf + " hồ sơ"
+                : profCount + " hồ sơ (Không giới hạn)";
+
+            let quotaBarHtml = "";
+            if (maxProf > 0) {
+              const pct = Math.min(100, Math.round((profCount / maxProf) * 100));
+              const qCls = pct >= 100 ? "danger" : pct >= 80 ? "warn" : "";
+              quotaBarHtml = '<div class="progress-track"><div class="progress-fill ' + qCls + '" style="width:' + pct + '%"></div></div>';
+            }
+
+            const storageStr = fmtBytes(u.storage_bytes);
+            const pills = [];
+            if (Number(u.proxy_count || 0) > 0) pills.push("Proxy: " + u.proxy_count);
+            if (Number(u.folder_count || 0) > 0) pills.push("Thư mục: " + u.folder_count);
+            if (Number(u.extension_count || 0) > 0) pills.push("Tiện ích: " + u.extension_count);
+            if (Number(u.automation_count || 0) > 0) pills.push("Tự động hóa: " + u.automation_count);
+            const pillsHtml = pills.length
+              ? '<div class="mini-pills">' + pills.map((p) => '<span class="mini-pill">' + esc(p) + '</span>').join("") + '</div>'
+              : '';
+
+            const leaseHtml = Number(u.open_lease_count || 0) > 0
+              ? '<span class="badge badge-success" style="margin-top:2px;"><span class="status-dot"></span>Đang mở ' + Number(u.open_lease_count) + ' hồ sơ</span>'
+              : '<span style="font-size:11.5px;color:var(--color-ink-3);">Không có hồ sơ đang mở</span>';
 
             return (
               '<div class="user-row" data-id="' + esc(u.id) + '">' +
                 '<div>' +
-                  '<div class="user-name">' + esc(u.name) + '</div>' +
+                  '<div class="user-head-line">' +
+                    '<button type="button" class="user-name-btn" data-detail-id="' + esc(u.id) + '">' + esc(u.name) + '</button>' +
+                    '<button type="button" class="id-chip" title="Nhấn để sao chép ID" data-copy="' + esc(u.id) + '">' + esc(u.id) + '</button>' +
+                  '</div>' +
                   '<div class="ident-line">' +
                     (u.username
-                      ? '<button type="button" class="copy-chip mono" data-copy="' + esc(u.username) + '">@' + esc(u.username) + '</button>'
+                      ? '<button type="button" class="copy-chip mono" title="Sao chép username" data-copy="' + esc(u.username) + '">@' + esc(u.username) + '</button>'
                       : '') +
                     (showEmail
-                      ? '<button type="button" class="copy-chip" data-copy="' + esc(u.email) + '">' + esc(u.email) + '</button>'
+                      ? '<button type="button" class="copy-chip" title="Sao chép email" data-copy="' + esc(u.email) + '">' + esc(u.email) + '</button>'
                       : '') +
+                  '</div>' +
+                  '<div class="meta-sub">' +
+                    '<span>Ngày cấp: ' + esc(fmtDate(u.created_at)) + '</span>' +
+                    '<span title="' + esc(fmtDateTime(u.last_seen_at)) + '">Truy cập: ' + esc(u.last_seen_at ? fmtRelative(u.last_seen_at) : "Chưa đăng nhập") + '</span>' +
                   '</div>' +
                   (u.note ? '<div class="note-text">' + esc(u.note) + '</div>' : '') +
                 '</div>' +
                 '<div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;">' +
                   badgeHtml +
-                  '<span style="font-size:12px;color:var(--color-ink-3);">' + esc(expDetail) + '</span>' +
+                  '<span style="font-size:12px;color:var(--color-ink-2);font-weight:500;">' + esc(expDetail) + '</span>' +
+                  expBarHtml +
                 '</div>' +
-                '<div class="tabular" style="display:flex;flex-direction:column;gap:3px;">' +
-                  '<span style="font-weight:600;">' + esc(quotaStr) + '</span>' +
-                  '<span style="font-size:12px;color:var(--color-ink-3);">' + Number(u.device_count || 0) + ' thiết bị đăng nhập</span>' +
+                '<div class="tabular" style="display:flex;flex-direction:column;gap:2px;">' +
+                  '<span style="font-weight:700;font-size:13px;">' + esc(quotaStr) + '</span>' +
+                  quotaBarHtml +
+                  '<span style="font-size:12px;color:var(--color-ink-3);margin-top:2px;">Dung lượng: <strong style="color:var(--color-ink-2);">' + esc(storageStr) + '</strong></span>' +
+                  pillsHtml +
+                '</div>' +
+                '<div class="tabular" style="display:flex;flex-direction:column;align-items:flex-start;gap:3px;">' +
+                  '<span style="font-weight:600;font-size:13px;">' + Number(u.device_count || 0) + ' thiết bị đăng nhập</span>' +
+                  leaseHtml +
+                  '<span style="font-size:11.5px;color:var(--color-ink-3);" title="' + esc(fmtDateTime(u.last_sync_at)) + '">Đồng bộ: ' + esc(u.last_sync_at ? fmtRelative(u.last_sync_at) : "Chưa đồng bộ") + '</span>' +
                 '</div>' +
                 '<div class="row-actions">' +
-                  '<label class="switch" aria-label="Bật tắt tài khoản">' +
+                  '<label class="switch" title="Bật hoặc tạm khóa tài khoản" aria-label="Bật tắt tài khoản">' +
                     '<input type="checkbox" data-toggle-id="' + esc(u.id) + '" ' + (u.active ? "checked" : "") + ' />' +
                     '<span class="slider"></span>' +
                   '</label>' +
+                  '<button type="button" class="btn btn-soft btn-sm" data-detail-id="' + esc(u.id) + '">Chi tiết</button>' +
                   '<button type="button" class="btn btn-outline btn-sm" data-plus30-id="' + esc(u.id) + '">+30 ngày</button>' +
-                  '<button type="button" class="btn btn-outline btn-sm" data-edit-id="' + esc(u.id) + '">Gia hạn / Key</button>' +
+                  '<button type="button" class="btn btn-outline btn-sm" data-edit-id="' + esc(u.id) + '">Sửa / Key</button>' +
                   '<button type="button" class="btn btn-danger btn-sm" data-del-id="' + esc(u.id) + '">Xóa</button>' +
                 '</div>' +
               '</div>'
@@ -1144,11 +2141,331 @@ const PORTAL_HTML = `<!DOCTYPE html>
           .join("");
       }
 
+      // Modal Helpers
+      function openModalShell(wide = false) {
+        $("modalDialog").classList.toggle("modal-wide", wide);
+        $("modalBackdrop").classList.remove("hidden");
+      }
+      function closeModal() {
+        $("modalBackdrop").classList.add("hidden");
+        $("modalDialog").classList.remove("modal-wide");
+        $("modalError").classList.add("hidden");
+      }
+      $("modalCloseBtn").addEventListener("click", closeModal);
+      $("modalBackdrop").addEventListener("click", (e) => {
+        if (e.target === $("modalBackdrop")) closeModal();
+      });
+
+      function setModalError(msg) {
+        const el = $("modalError");
+        if (msg) {
+          el.textContent = msg;
+          el.classList.remove("hidden");
+        } else {
+          el.classList.add("hidden");
+        }
+      }
+
+      // Detailed User Inspector Modal
+      async function openDetailModal(userId, activeTab = "overview") {
+        const baseUser = users.find((x) => x.id === userId);
+        $("modalTitle").textContent = "Chi tiết tài khoản — " + (baseUser ? baseUser.name : userId);
+        setModalError("");
+        $("modalBody").innerHTML = '<div style="padding:28px;text-align:center;color:var(--color-ink-3);">Đang tải thông tin chi tiết từ máy chủ…</div>';
+        $("modalFoot").innerHTML = '<button id="dtCloseTmp" type="button" class="btn btn-outline">Đóng</button>';
+        $("dtCloseTmp").onclick = closeModal;
+        openModalShell(true);
+
+        const res = await api("GET", "/admin/users/" + encodeURIComponent(userId) + "/details");
+        if (!res.ok) {
+          setModalError(translateApiError(res.data));
+          $("modalBody").innerHTML = "";
+          return;
+        }
+        renderDetailModalContent(res.data, activeTab);
+      }
+
+      function renderDetailModalContent(detail, activeTab) {
+        const u = detail.user;
+        const sessions = detail.sessions || [];
+        const profiles = detail.profiles || [];
+        const proxies = detail.proxies || [];
+        const folders = detail.folders || [];
+        const extensions = detail.extensions || [];
+        const now = detail.server_time || Math.floor(Date.now() / 1000);
+        const st = userState(u, now);
+
+        // Update cached user row
+        users = users.map((x) => (x.id === u.id ? u : x));
+        renderDashboard();
+
+        $("modalTitle").textContent = "Chi tiết tài khoản — " + u.name;
+
+        const statusLabel =
+          st === "disabled" ? "Đã khóa" :
+          st === "expired" ? "Hết hạn" :
+          st === "soon" ? "Sắp hết hạn" : "Đang hoạt động";
+        const statusCls =
+          st === "disabled" ? "badge-neutral" :
+          st === "expired" ? "badge-danger" :
+          st === "soon" ? "badge-warning" : "badge-success";
+
+        const expText = u.expires_at
+          ? fmtDateTime(u.expires_at) + (st === "expired" ? " (Đã hết hạn)" : " (Còn " + Math.max(0, Math.ceil((u.expires_at - now) / 86400)) + " ngày)")
+          : "Vĩnh viễn";
+        const quotaVal = u.max_profiles > 0 ? u.profile_count + " / " + u.max_profiles : String(u.profile_count);
+        const quotaSub = u.max_profiles > 0
+          ? Math.min(100, Math.round((u.profile_count / u.max_profiles) * 100)) + "% hạn mức đã dùng"
+          : "Không giới hạn hồ sơ";
+
+        const headerStrip =
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+              '<span class="badge ' + statusCls + '">' + statusLabel + '</span>' +
+              '<button type="button" class="copy-chip mono" data-dt-copy="' + esc(u.id) + '">ID: ' + esc(u.id) + '</button>' +
+              '<button type="button" class="copy-chip mono" data-dt-copy="' + esc(u.username) + '">@' + esc(u.username) + '</button>' +
+              (u.email ? '<button type="button" class="copy-chip" data-dt-copy="' + esc(u.email) + '">' + esc(u.email) + '</button>' : '') +
+            '</div>' +
+            '<div style="font-size:12px;color:var(--color-ink-3);">Phiên bản xác thực: <strong class="mono">Epoch #' + Number(u.epoch || 1) + '</strong></div>' +
+          '</div>';
+
+        const kpiRow =
+          '<div class="grid-4 tabular">' +
+            '<div class="detail-kpi"><div class="detail-kpi-label">Hồ sơ đám mây</div><div class="detail-kpi-val">' + esc(quotaVal) + '</div><div class="detail-kpi-sub">' + esc(quotaSub) + '</div></div>' +
+            '<div class="detail-kpi"><div class="detail-kpi-label">Dung lượng lưu trữ</div><div class="detail-kpi-val">' + esc(fmtBytes(u.storage_bytes)) + '</div><div class="detail-kpi-sub">Phiên trình duyệt &amp; tiện ích</div></div>' +
+            '<div class="detail-kpi"><div class="detail-kpi-label">Thiết bị &amp; Phiên</div><div class="detail-kpi-val">' + sessions.length + '</div><div class="detail-kpi-sub">' + Number(u.open_lease_count || 0) + ' hồ sơ đang mở</div></div>' +
+            '<div class="detail-kpi"><div class="detail-kpi-label">Thời hạn bản quyền</div><div class="detail-kpi-val" style="font-size:15px;">' + esc(u.expires_at ? fmtDate(u.expires_at) : "Vĩnh viễn") + '</div><div class="detail-kpi-sub">' + esc(u.expires_at ? (st === "expired" ? "Đã hết hạn" : "Còn " + Math.max(0, Math.ceil((u.expires_at - now) / 86400)) + " ngày") : "Không giới hạn thời gian") + '</div></div>' +
+          '</div>';
+
+        const tabBar =
+          '<div class="detail-tabs">' +
+            '<button type="button" class="tab-btn ' + (activeTab === "overview" ? "active" : "") + '" data-dt-tab="overview">Tổng quan &amp; Tài nguyên</button>' +
+            '<button type="button" class="tab-btn ' + (activeTab === "sessions" ? "active" : "") + '" data-dt-tab="sessions">Thiết bị đăng nhập <span class="tab-count">' + sessions.length + '</span></button>' +
+            '<button type="button" class="tab-btn ' + (activeTab === "profiles" ? "active" : "") + '" data-dt-tab="profiles">Hồ sơ đám mây <span class="tab-count">' + profiles.length + '</span></button>' +
+            '<button type="button" class="tab-btn ' + (activeTab === "assets" ? "active" : "") + '" data-dt-tab="assets">Proxy, Thư mục &amp; Tiện ích <span class="tab-count">' + (proxies.length + folders.length + extensions.length) + '</span></button>' +
+          '</div>';
+
+        let tabContent = "";
+        if (activeTab === "overview") {
+          tabContent =
+            '<div class="handover-box">' +
+              '<div class="handover-line"><span>Tên khách hàng</span><strong>' + esc(u.name) + '</strong></div>' +
+              '<div class="handover-line"><span>Tên đăng nhập</span><strong>' + esc(u.username) + '</strong></div>' +
+              '<div class="handover-line"><span>Email đăng nhập</span><strong>' + esc(u.email || "Chưa gán") + '</strong></div>' +
+              '<div class="handover-line"><span>Ngày cấp tài khoản</span><strong>' + esc(fmtDateTime(u.created_at)) + '</strong></div>' +
+              '<div class="handover-line"><span>Thời hạn Key</span><strong>' + esc(expText) + '</strong></div>' +
+              '<div class="handover-line"><span>Hoạt động gần nhất</span><strong>' + esc(u.last_seen_at ? fmtDateTime(u.last_seen_at) + " (" + fmtRelative(u.last_seen_at) + ")" : "Chưa đăng nhập") + '</strong></div>' +
+              '<div class="handover-line"><span>Đồng bộ hồ sơ cuối</span><strong>' + esc(u.last_sync_at ? fmtDateTime(u.last_sync_at) + " (" + fmtRelative(u.last_sync_at) + ")" : "Chưa đồng bộ") + '</strong></div>' +
+              '<div class="handover-line"><span>Ghi chú quản trị</span><strong>' + esc(u.note || "Không có ghi chú") + '</strong></div>' +
+            '</div>' +
+            '<div style="font-size:12.5px;font-weight:700;color:var(--color-ink-2);margin-top:2px;">Thống kê tài nguyên đã đồng bộ lên đám mây</div>' +
+            '<div class="res-grid tabular">' +
+              '<div class="res-cell"><span>Hồ sơ</span><strong>' + Number(u.profile_count || 0) + '</strong></div>' +
+              '<div class="res-cell"><span>Proxy</span><strong>' + Number(u.proxy_count || 0) + '</strong></div>' +
+              '<div class="res-cell"><span>Thư mục</span><strong>' + Number(u.folder_count || 0) + '</strong></div>' +
+              '<div class="res-cell"><span>Tiện ích mở rộng</span><strong>' + Number(u.extension_count || 0) + '</strong></div>' +
+              '<div class="res-cell"><span>Dấu trang</span><strong>' + Number(u.bookmark_count || 0) + '</strong></div>' +
+              '<div class="res-cell"><span>Kịch bản tự động</span><strong>' + Number(u.automation_count || 0) + '</strong></div>' +
+              '<div class="res-cell"><span>Thẻ phân loại</span><strong>' + Number(u.tag_count || 0) + '</strong></div>' +
+              '<div class="res-cell"><span>Hồ sơ đang mở</span><strong>' + Number(u.open_lease_count || 0) + '</strong></div>' +
+            '</div>';
+        } else if (activeTab === "sessions") {
+          if (sessions.length === 0) {
+            tabContent = '<div class="empty-box" style="padding:28px;"><h3>Chưa có thiết bị nào đăng nhập</h3><p>Các máy tính đăng nhập bằng tài khoản này sẽ hiển thị tại đây.</p></div>';
+          } else {
+            tabContent =
+              '<div class="table-scroll"><table class="detail-table"><thead><tr>' +
+                '<th>Thiết bị</th><th>Mã thiết bị</th><th>Đăng nhập lúc</th><th>Hoạt động cuối</th><th style="text-align:right;">Thao tác</th>' +
+              '</tr></thead><tbody>' +
+              sessions.map((s) =>
+                '<tr>' +
+                  '<td><strong>' + esc(s.device_name || "LPBrowser PC") + '</strong></td>' +
+                  '<td class="mono" style="color:var(--color-ink-3);">' + esc(s.device_id ? s.device_id.slice(0, 22) : s.session_id) + '</td>' +
+                  '<td>' + esc(fmtDateTime(s.created_at)) + '</td>' +
+                  '<td title="' + esc(fmtDateTime(s.last_seen_at)) + '">' + esc(fmtRelative(s.last_seen_at)) + '</td>' +
+                  '<td style="text-align:right;"><button type="button" class="btn btn-danger btn-xs" data-kick-session="' + esc(s.session_id) + '">Đăng xuất thiết bị</button></td>' +
+                '</tr>'
+              ).join("") +
+              '</tbody></table></div>';
+          }
+        } else if (activeTab === "profiles") {
+          if (profiles.length === 0) {
+            tabContent = '<div class="empty-box" style="padding:28px;"><h3>Chưa có hồ sơ đám mây</h3><p>Người dùng chưa đồng bộ hồ sơ nào lên máy chủ.</p></div>';
+          } else {
+            tabContent =
+              '<div class="table-scroll"><table class="detail-table tabular"><thead><tr>' +
+                '<th>Tên hồ sơ</th><th>Thư mục</th><th>Trạng thái</th><th>Phiên bản</th><th>Dung lượng</th><th>Cập nhật cuối</th>' +
+              '</tr></thead><tbody>' +
+              profiles.map((p) =>
+                '<tr>' +
+                  '<td><div style="font-weight:600;">' + esc(p.name) + '</div><div class="mono" style="font-size:11px;color:var(--color-ink-3);">' + esc(p.id) + (p.has_proxy ? ' | Có Proxy' : '') + '</div></td>' +
+                  '<td>' + esc(p.folder || "Mặc định") + '</td>' +
+                  '<td>' + (p.open_on
+                    ? '<span class="badge badge-success"><span class="status-dot"></span>Đang mở: ' + esc(p.open_on.device_name) + '</span>'
+                    : '<span class="badge badge-neutral">Đang đóng</span>') + '</td>' +
+                  '<td class="mono">r' + Number(p.revision || 1) + ' / s' + Number(p.session_rev || 0) + '</td>' +
+                  '<td>' + esc(fmtBytes(p.session_size)) + '</td>' +
+                  '<td title="' + esc(fmtDateTime(p.updated_at)) + '">' + esc(fmtRelative(p.updated_at)) + '</td>' +
+                '</tr>'
+              ).join("") +
+              '</tbody></table></div>';
+          }
+        } else {
+          const proxyBlock = proxies.length === 0
+            ? '<p class="field-hint" style="margin:0;">Chưa có Proxy nào được đồng bộ.</p>'
+            : '<div class="table-scroll" style="max-height:160px;"><table class="detail-table"><thead><tr><th>Tên Proxy</th><th>Giao thức</th><th>Quốc gia</th><th>Cập nhật</th></tr></thead><tbody>' +
+              proxies.map((pr) =>
+                '<tr><td><strong>' + esc(pr.name) + '</strong></td><td class="mono">' + esc((pr.kind || "socks5").toUpperCase()) + '</td><td>' + esc(pr.country || "—") + '</td><td>' + esc(fmtRelative(pr.updated_at)) + '</td></tr>'
+              ).join("") + '</tbody></table></div>';
+
+          const folderBlock = folders.length === 0
+            ? '<p class="field-hint" style="margin:0;">Chưa có thư mục tùy chỉnh nào.</p>'
+            : '<div style="display:flex;flex-wrap:wrap;gap:6px;">' + folders.map((f) => '<span class="mini-pill">' + esc(f.name) + '</span>').join("") + '</div>';
+
+          const extBlock = extensions.length === 0
+            ? '<p class="field-hint" style="margin:0;">Chưa có tiện ích mở rộng nào được đồng bộ.</p>'
+            : '<div class="table-scroll" style="max-height:150px;"><table class="detail-table"><thead><tr><th>Tên tiện ích</th><th>Mã ID</th><th>Dung lượng gói</th><th>Cập nhật</th></tr></thead><tbody>' +
+              extensions.map((ex) =>
+                '<tr><td><strong>' + esc(ex.name) + '</strong></td><td class="mono">' + esc(ex.id) + '</td><td>' + esc(fmtBytes(ex.package_size)) + '</td><td>' + esc(fmtRelative(ex.updated_at)) + '</td></tr>'
+              ).join("") + '</tbody></table></div>';
+
+          tabContent =
+            '<div style="font-size:12.5px;font-weight:700;color:var(--color-ink-2);">Danh sách Proxy (' + proxies.length + ')</div>' + proxyBlock +
+            '<div style="font-size:12.5px;font-weight:700;color:var(--color-ink-2);margin-top:4px;">Thư mục (' + folders.length + ')</div>' + folderBlock +
+            '<div style="font-size:12.5px;font-weight:700;color:var(--color-ink-2);margin-top:4px;">Tiện ích mở rộng (' + extensions.length + ')</div>' + extBlock;
+        }
+
+        $("modalBody").innerHTML = headerStrip + kpiRow + tabBar + tabContent;
+
+        $("modalFoot").innerHTML =
+          '<button id="dtRevokeAll" type="button" class="btn btn-danger btn-sm" style="margin-right:auto;">Đăng xuất toàn bộ thiết bị</button>' +
+          '<button id="dtRefresh" type="button" class="btn btn-outline btn-sm">Tải lại</button>' +
+          '<button id="dtEdit" type="button" class="btn btn-primary btn-sm">Sửa / Gia hạn Key</button>' +
+          '<button id="dtClose" type="button" class="btn btn-ghost btn-sm">Đóng</button>';
+
+        $("modalBody").querySelectorAll("[data-dt-copy]").forEach((el) => {
+          el.onclick = () => copyText(el.getAttribute("data-dt-copy"));
+        });
+        $("modalBody").querySelectorAll("[data-dt-tab]").forEach((el) => {
+          el.onclick = () => renderDetailModalContent(detail, el.getAttribute("data-dt-tab"));
+        });
+        $("modalBody").querySelectorAll("[data-kick-session]").forEach((el) => {
+          el.onclick = async () => {
+            const sid = el.getAttribute("data-kick-session");
+            el.disabled = true;
+            const delRes = await api("DELETE", "/admin/users/" + encodeURIComponent(u.id) + "/sessions/" + encodeURIComponent(sid));
+            if (!delRes.ok) {
+              el.disabled = false;
+              setModalError(translateApiError(delRes.data));
+              return;
+            }
+            showToast("Đã đăng xuất thiết bị khỏi tài khoản " + u.name);
+            await openDetailModal(u.id, "sessions");
+          };
+        });
+
+        $("dtRevokeAll").onclick = async () => {
+          $("dtRevokeAll").disabled = true;
+          const r = await api("PUT", "/admin/users/" + encodeURIComponent(u.id) + "/credentials", { revoke_sessions: true });
+          $("dtRevokeAll").disabled = false;
+          if (!r.ok) {
+            setModalError(translateApiError(r.data));
+            return;
+          }
+          showToast("Đã đăng xuất toàn bộ thiết bị của " + u.name);
+          await openDetailModal(u.id, "sessions");
+        };
+        $("dtRefresh").onclick = () => openDetailModal(u.id, activeTab);
+        $("dtEdit").onclick = () => openEditModal(u);
+        $("dtClose").onclick = closeModal;
+      }
+
+      // Recent Activity Modal
+      function openRecentActivityModal() {
+        const list = overview?.recent_sessions || [];
+        $("modalTitle").textContent = "Hoạt động đăng nhập gần đây trên hệ thống";
+        setModalError("");
+        if (list.length === 0) {
+          $("modalBody").innerHTML = '<div class="empty-box" style="padding:28px;"><h3>Chưa có phiên hoạt động nào</h3><p>Khi người dùng đăng nhập LPBrowser, lịch sử thiết bị sẽ hiển thị tại đây.</p></div>';
+        } else {
+          $("modalBody").innerHTML =
+            '<div class="table-scroll"><table class="detail-table"><thead><tr>' +
+              '<th>Khách hàng</th><th>Thiết bị</th><th>Đăng nhập lúc</th><th>Hoạt động cuối</th><th style="text-align:right;">Xem</th>' +
+            '</tr></thead><tbody>' +
+            list.map((s) =>
+              '<tr>' +
+                '<td><strong>' + esc(s.user_name) + '</strong><div class="mono" style="font-size:11px;color:var(--color-ink-3);">@' + esc(s.username) + '</div></td>' +
+                '<td>' + esc(s.device_name || "LPBrowser PC") + '</td>' +
+                '<td>' + esc(fmtDateTime(s.created_at)) + '</td>' +
+                '<td title="' + esc(fmtDateTime(s.last_seen_at)) + '">' + esc(fmtRelative(s.last_seen_at)) + '</td>' +
+                '<td style="text-align:right;"><button type="button" class="btn btn-soft btn-xs" data-act-user="' + esc(s.user_id) + '">Chi tiết</button></td>' +
+              '</tr>'
+            ).join("") +
+            '</tbody></table></div>';
+          $("modalBody").querySelectorAll("[data-act-user]").forEach((btn) => {
+            btn.onclick = () => openDetailModal(btn.getAttribute("data-act-user"), "sessions");
+          });
+        }
+        $("modalFoot").innerHTML = '<button id="actClose" type="button" class="btn btn-outline">Đóng</button>';
+        $("actClose").onclick = closeModal;
+        openModalShell(true);
+      }
+
+      // Export CSV
+      function exportUsersCsv() {
+        const now = Math.floor(Date.now() / 1000);
+        const headers = [
+          "ID", "TenKhachHang", "Username", "Email", "TrangThai", "NgayCap", "HetHan",
+          "HoSoDaDung", "GioiHanHoSo", "DungLuong_MB", "Proxy", "ThuMuc", "TienIch",
+          "ThietBiDangNhap", "HoSoDangMo", "HoatDongCuoi", "GhiChu"
+        ];
+        const csvEsc = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+        const rows = users.map((u) => {
+          const st = userState(u, now);
+          const stLabel = st === "disabled" ? "Da khoa" : st === "expired" ? "Het han" : st === "soon" ? "Sap het han" : "Hoat dong";
+          return [
+            u.id,
+            u.name,
+            u.username,
+            u.email || "",
+            stLabel,
+            fmtDateTime(u.created_at),
+            u.expires_at ? fmtDateTime(u.expires_at) : "Vinh vien",
+            u.profile_count || 0,
+            u.max_profiles > 0 ? u.max_profiles : "Khong gioi han",
+            ((Number(u.storage_bytes || 0)) / (1024 * 1024)).toFixed(2),
+            u.proxy_count || 0,
+            u.folder_count || 0,
+            u.extension_count || 0,
+            u.device_count || 0,
+            u.open_lease_count || 0,
+            u.last_seen_at ? fmtDateTime(u.last_seen_at) : "",
+            u.note || "",
+          ].map(csvEsc).join(",");
+        });
+        const bom = "\\uFEFF";
+        const blob = new Blob([bom + headers.join(",") + "\\n" + rows.join("\\n")], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "lpbrowser-users-" + new Date().toISOString().slice(0, 10) + ".csv";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast("Đã xuất danh sách " + users.length + " tài khoản ra tệp CSV");
+      }
+
       // Event delegation on user list
       $("userListBody").addEventListener("click", async (e) => {
         const copyBtn = e.target.closest("[data-copy]");
         if (copyBtn) {
           copyText(copyBtn.getAttribute("data-copy"));
+          return;
+        }
+        const detailBtn = e.target.closest("[data-detail-id]");
+        if (detailBtn) {
+          openDetailModal(detailBtn.getAttribute("data-detail-id"), "overview");
           return;
         }
         const plusBtn = e.target.closest("[data-plus30-id]");
@@ -1165,7 +2482,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
           if (res.ok) {
             users = users.map((x) => (x.id === u.id ? res.data : x));
             renderDashboard();
-            showToast("Đã gia hạn +30 ngày cho " + u.name);
+            showToast("Đã gia hạn thêm +30 ngày cho " + u.name);
           } else {
             showToast(translateApiError(res.data));
           }
@@ -1200,10 +2517,10 @@ const PORTAL_HTML = `<!DOCTYPE html>
         }
       });
 
-      // Tabs & Search
-      document.querySelectorAll(".tab-btn").forEach((btn) => {
+      // Tabs, Sort & Search
+      document.querySelectorAll(".tab-btn[data-filter]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+          document.querySelectorAll(".tab-btn[data-filter]").forEach((b) => b.classList.remove("active"));
           btn.classList.add("active");
           currentFilter = btn.getAttribute("data-filter") || "all";
           renderDashboard();
@@ -1213,52 +2530,38 @@ const PORTAL_HTML = `<!DOCTYPE html>
         searchQuery = e.target.value;
         renderDashboard();
       });
-      $("refreshBtn").addEventListener("click", () => loadUsers());
-
-      // Modal Helpers
-      function closeModal() {
-        $("modalBackdrop").classList.add("hidden");
-        $("modalError").classList.add("hidden");
-      }
-      $("modalCloseBtn").addEventListener("click", closeModal);
-      $("modalBackdrop").addEventListener("click", (e) => {
-        if (e.target === $("modalBackdrop")) closeModal();
+      $("sortSelect").addEventListener("change", (e) => {
+        currentSort = e.target.value;
+        renderDashboard();
       });
-
-      function setModalError(msg) {
-        const el = $("modalError");
-        if (msg) {
-          el.textContent = msg;
-          el.classList.remove("hidden");
-        } else {
-          el.classList.add("hidden");
-        }
-      }
+      $("refreshBtn").addEventListener("click", () => loadAllData());
+      $("recentActivityBtn").addEventListener("click", openRecentActivityModal);
+      $("exportCsvBtn").addEventListener("click", exportUsersCsv);
 
       function showHandoverModal(user, password) {
         $("modalTitle").textContent = "Phiếu bàn giao tài khoản / Key";
         setModalError("");
         const expWord = user.expires_at ? fmtDate(user.expires_at) : "Vĩnh viễn";
-        const quotaWord = user.max_profiles > 0 ? String(user.max_profiles) : "Không giới hạn";
+        const quotaWord = user.max_profiles > 0 ? String(user.max_profiles) + " hồ sơ" : "Không giới hạn";
         const copyBlock = [
           "LPBrowser — " + user.name,
-          ...(user.username ? ["Username: " + user.username] : []),
-          ...(user.email ? ["Email: " + user.email] : []),
+          ...(user.username ? ["Tên đăng nhập: " + user.username] : []),
+          ...(user.email ? ["Email đăng nhập: " + user.email] : []),
           "Mã Key / Mật khẩu: " + password,
-          "Thời hạn: " + expWord,
+          "Thời hạn sử dụng: " + expWord,
           "Giới hạn hồ sơ: " + quotaWord,
         ].join("\\n");
 
         $("modalBody").innerHTML =
           '<div class="handover-box">' +
             '<div class="handover-line"><span>Khách hàng</span><strong>' + esc(user.name) + '</strong></div>' +
-            (user.username ? '<div class="handover-line"><span>Username</span><strong>' + esc(user.username) + '</strong></div>' : '') +
+            (user.username ? '<div class="handover-line"><span>Tên đăng nhập</span><strong>' + esc(user.username) + '</strong></div>' : '') +
             (user.email ? '<div class="handover-line"><span>Email đăng nhập</span><strong>' + esc(user.email) + '</strong></div>' : '') +
             '<div class="handover-line"><span>Mã Key / Mật khẩu</span><strong>' + esc(password) + '</strong></div>' +
             '<div class="handover-line"><span>Thời hạn sử dụng</span><strong>' + esc(expWord) + '</strong></div>' +
             '<div class="handover-line"><span>Giới hạn hồ sơ</span><strong>' + esc(quotaWord) + '</strong></div>' +
           '</div>' +
-          '<p class="field-hint" style="margin:0;">Gửi thông tin này cho khách hàng. Phần mềm LPBrowser tự động kết nối máy chủ mặc định, người dùng đăng nhập bằng Username hoặc Email đều được.</p>';
+          '<p class="field-hint" style="margin:0;">Gửi thông tin này cho khách hàng. Ứng dụng LPBrowser tự động kết nối máy chủ mặc định, người dùng có thể đăng nhập bằng Tên đăng nhập hoặc Email.</p>';
 
         $("modalFoot").innerHTML =
           '<button id="copySlipBtn" type="button" class="btn btn-primary">Sao chép phiếu bàn giao</button>' +
@@ -1266,7 +2569,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
 
         $("copySlipBtn").onclick = () => copyText(copyBlock, "Đã sao chép phiếu bàn giao");
         $("doneSlipBtn").onclick = closeModal;
-        $("modalBackdrop").classList.remove("hidden");
+        openModalShell(false);
       }
 
       function openCreateModal() {
@@ -1277,7 +2580,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
           '<div class="field"><label>Tên khách hàng / người dùng</label>' +
             '<input id="mName" class="input" type="text" placeholder="Ví dụ: Khách hàng VIP 01" /></div>' +
           '<div class="grid-2">' +
-            '<div class="field"><label>Username</label>' +
+            '<div class="field"><label>Tên đăng nhập (Username)</label>' +
               '<input id="mUser" class="input" type="text" placeholder="Tự lấy theo tên/email nếu trống…" /></div>' +
             '<div class="field"><label>Email đăng nhập</label>' +
               '<input id="mEmail" class="input" type="email" placeholder="khachhang@gmail.com" /></div>' +
@@ -1333,7 +2636,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
           const note = $("mNote").value.trim();
 
           if (!username && !email) {
-            setModalError("Vui lòng nhập Username hoặc Email.");
+            setModalError("Vui lòng nhập Tên đăng nhập hoặc Email.");
             return;
           }
           const now = Math.floor(Date.now() / 1000);
@@ -1365,7 +2668,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
           showHandoverModal(res.data, password);
         };
 
-        $("modalBackdrop").classList.remove("hidden");
+        openModalShell(false);
         $("mName").focus();
       }
 
@@ -1376,7 +2679,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
           '<div class="field"><label>Tên khách hàng / người dùng</label>' +
             '<input id="eName" class="input" type="text" value="' + esc(u.name) + '" /></div>' +
           '<div class="grid-2">' +
-            '<div class="field"><label>Username</label>' +
+            '<div class="field"><label>Tên đăng nhập (Username)</label>' +
               '<input id="eUser" class="input" type="text" value="' + esc(u.username || "") + '" /></div>' +
             '<div class="field"><label>Email đăng nhập</label>' +
               '<input id="eEmail" class="input" type="email" value="' + esc(u.email || "") + '" placeholder="khachhang@gmail.com" /></div>' +
@@ -1459,7 +2762,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
           }
         };
 
-        $("modalBackdrop").classList.remove("hidden");
+        openModalShell(false);
       }
 
       function openDeleteModal(u) {
@@ -1467,7 +2770,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
         setModalError("");
         $("modalBody").innerHTML =
           '<p style="margin:0;">Bạn sắp xóa tài khoản <strong>' + esc(u.name) + '</strong> (@' + esc(u.username || u.id) + '). ' +
-          'Toàn bộ hồ sơ trình duyệt đám mây riêng của tài khoản này sẽ bị xóa vĩnh viễn và không thể khôi phục.</p>';
+          'Toàn bộ <strong>' + Number(u.profile_count || 0) + ' hồ sơ</strong> (' + esc(fmtBytes(u.storage_bytes)) + ') và dữ liệu đám mây của tài khoản này sẽ bị xóa vĩnh viễn và không thể khôi phục.</p>';
         $("modalFoot").innerHTML =
           '<button id="dCancel" type="button" class="btn btn-ghost">Hủy</button>' +
           '<button id="dConfirm" type="button" class="btn btn-danger">Xóa vĩnh viễn</button>';
@@ -1485,7 +2788,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
           closeModal();
           showToast("Đã xóa tài khoản " + u.name);
         };
-        $("modalBackdrop").classList.remove("hidden");
+        openModalShell(false);
       }
 
       async function openAdminSelfModal() {
@@ -1494,10 +2797,10 @@ const PORTAL_HTML = `<!DOCTYPE html>
           showToast(translateApiError(res.data));
           return;
         }
-        $("modalTitle").textContent = "Tài khoản đăng nhập Admin";
+        $("modalTitle").textContent = "Tài khoản quản trị Admin";
         setModalError("");
         $("modalBody").innerHTML =
-          '<div class="field"><label>Username Admin</label>' +
+          '<div class="field"><label>Tên đăng nhập Admin</label>' +
             '<input id="aUser" class="input" type="text" value="' + esc(res.data.username || "admin") + '" /></div>' +
           '<div class="field"><label>Email Admin (có thể dùng để đăng nhập)</label>' +
             '<input id="aEmail" class="input" type="email" value="' + esc(res.data.email || "") + '" placeholder="admin@phamlam.io.vn" /></div>' +
@@ -1527,8 +2830,9 @@ const PORTAL_HTML = `<!DOCTYPE html>
           }
           closeModal();
           showToast("Đã cập nhật thông tin đăng nhập Admin");
+          loadAllData();
         };
-        $("modalBackdrop").classList.remove("hidden");
+        openModalShell(false);
       }
 
       $("openCreateBtn").addEventListener("click", openCreateModal);
@@ -1551,21 +2855,22 @@ const PORTAL_HTML = `<!DOCTYPE html>
         $("loginBtn").textContent = "Đang xác thực…";
         const res = await api("POST", "/auth/login", { username, password });
         $("loginBtn").disabled = false;
-        $("loginBtn").textContent = "Đăng nhập quản trị";
+        $("loginBtn").textContent = "Đăng nhập vào LPBrowser Cloud";
         if (!res.ok) {
           showAuthGate(translateApiError(res.data));
           return;
         }
         token = res.data.token;
         if (!res.data.account?.admin) {
-          showMemberStatusCard(res.data.account);
+          const meRes = await api("GET", "/me");
+          showMemberStatusCard(res.data.account, meRes.ok ? meRes.data?.stats : null);
           return;
         }
         localStorage.setItem(TOKEN_KEY, token);
         $("loginPass").value = "";
         $("authView").classList.add("hidden");
         $("adminView").classList.remove("hidden");
-        await loadUsers();
+        await loadAllData();
       });
 
       // Auto-restore session on page open
@@ -1582,12 +2887,12 @@ const PORTAL_HTML = `<!DOCTYPE html>
           return;
         }
         if (!me.data?.admin) {
-          showMemberStatusCard(me.data.account);
+          showMemberStatusCard(me.data.account, me.data.stats || null);
           return;
         }
         $("authView").classList.add("hidden");
         $("adminView").classList.remove("hidden");
-        await loadUsers();
+        await loadAllData();
       })();
     })();
   </script>

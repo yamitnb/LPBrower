@@ -1023,7 +1023,7 @@ export const handlers: Record<string, Handler> = {
     const signedOut = Boolean((window as { __shardxMockSignedOut?: boolean }).__shardxMockSignedOut);
     const acc = state.account ?? {
       session: signedOut ? null : {
-        server: "https://lpbrowser-sync.msngan.workers.dev",
+        server: "https://brower.phamlam.io.vn",
         team_id: "lpbrowser-cloud",
         team_name: "LPBrowser Cloud",
         user_id: "admin",
@@ -1032,7 +1032,7 @@ export const handlers: Record<string, Handler> = {
         admin: true,
         workspace_key: "",
       },
-      last_server: "https://lpbrowser-sync.msngan.workers.dev",
+      last_server: "https://brower.phamlam.io.vn",
       last_username: "admin",
       password: "admin123",
     };

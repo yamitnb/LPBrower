@@ -1,4 +1,4 @@
-/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
+/* Hallmark - pre-emit critique: P5 H5 E5 S5 R5 V5 */
 import { Button, CopyButton, cn } from "@proxyshard/shardx-ui-kit";
 import {
   AndroidOsIcon, AppleOsIcon, CheckCircleIcon, FolderIcon, GlobeIcon,
@@ -30,12 +30,12 @@ function parseProxySummary(draft: ProfileFormDraft, savedProxy?: { kind: string;
     };
   }
   const line = draft.newProxyLine.trim();
-  if (!line) return { mode: "Direct", endpoint: "IP máy thật", country: "", direct: true };
+  if (!line) return { mode: "Trực tiếp", endpoint: "IP máy thật", country: "", direct: true };
   const isSocks = line.startsWith("socks5://");
   const clean = line.replace(/^(socks5|https?):\/\//, "");
   const hostPort = clean.includes("@") ? clean.split("@")[1] : clean;
   const [h = "", p = ""] = hostPort.split(":");
-  if (!h) return { mode: "Direct", endpoint: "IP máy thật", country: "", direct: true };
+  if (!h) return { mode: "Trực tiếp", endpoint: "IP máy thật", country: "", direct: true };
   return {
     mode: isSocks ? "SOCKS5" : "HTTP",
     endpoint: p ? `${h}:${p}` : h,
@@ -72,12 +72,12 @@ export function ProfileBlueprintCard({
 
   const rawName = f.name.trim() || "Chưa đặt tên";
 
-  const gpuTitle = currentFp?.label || currentFp?.gpu || (f.gpu_preset_id ? f.gpu_preset_id.replace(/^([a-z0-9]+-)+/, "") : "Auto GPU");
-  const cpuRam = `${f.hardware_concurrency || 8} nhân · ${f.device_memory || 8} GB`;
+  const gpuTitle = currentFp?.label || currentFp?.gpu || (f.gpu_preset_id ? f.gpu_preset_id.replace(/^([a-z0-9]+-)+/, "") : "GPU tự động");
+  const cpuRam = `${f.hardware_concurrency || 8} nhân / ${f.device_memory || 8} GB`;
   const screenText = f.screen_w && f.screen_h
-    ? `${f.screen_w} × ${f.screen_h}${f.refresh_rate ? ` · ${f.refresh_rate}Hz` : ""}`
+    ? `${f.screen_w} × ${f.screen_h}${f.refresh_rate ? ` (${f.refresh_rate}Hz)` : ""}`
     : "Theo thiết bị";
-  const tzLang = `${f.timezone === AUTO_TZ || !f.timezone ? "Tự động" : f.timezone} · ${f.language === AUTO_LANG || !f.language ? "Auto" : f.language}`;
+  const tzLang = `${f.timezone === AUTO_TZ || !f.timezone ? "Tự động" : f.timezone} / ${f.language === AUTO_LANG || !f.language ? "Tự động" : f.language}`;
   const webrtcLabel = f.webrtc === "block" ? "Chặn (Block)" : f.webrtc === "tcp_only" ? "Chỉ TCP" : "Tự động";
   const extCount = f.extensions?.length ?? 0;
 
@@ -118,14 +118,14 @@ export function ProfileBlueprintCard({
               <FolderIcon className="size-3" />
               {draft.folder || "Không có thư mục"}
             </span>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true">/</span>
             <span className="inline-flex items-center gap-1 text-success-text font-medium">
               <CheckCircleIcon className="size-3 text-success-base" />
               Sẵn sàng
             </span>
             {f.taskbar_title?.trim() && (
               <>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true">/</span>
                 <TaskbarTitleBadge
                   value={f.taskbar_title.trim()}
                   color={f.color}
@@ -173,13 +173,13 @@ export function ProfileBlueprintCard({
 
       {/* Hardware & Fingerprint Telemetry Rows */}
       <div className="flex flex-col divide-y divide-stroke-soft-200/70 px-3.5 py-1 text-xs">
-        <SpecRow label="Taskbar Title" value={f.taskbar_title?.trim() || "Mặc định (Trống)"} title={f.taskbar_title?.trim() || undefined} />
+        <SpecRow label={t("peek.taskbarTitle")} value={f.taskbar_title?.trim() || "Mặc định (Trống)"} title={f.taskbar_title?.trim() || undefined} />
         <SpecRow label="GPU" value={gpuTitle} title={gpuTitle} />
         <SpecRow label="CPU / RAM" value={cpuRam} mono />
-        <SpecRow label="Màn hình" value={screenText} mono />
+        <SpecRow label={t("peek.screen")} value={screenText} mono />
         <SpecRow label="Múi giờ / Ngôn ngữ" value={tzLang} title={tzLang} />
         <SpecRow label="WebRTC" value={webrtcLabel} />
-        <SpecRow label="Tiện ích mở rộng" value={extCount > 0 ? `${extCount} tiện ích` : "Mặc định"} />
+        <SpecRow label={t("sidebar.navExtensions")} value={extCount > 0 ? `${extCount} tiện ích` : "Mặc định"} />
       </div>
 
       {/* User-Agent Block */}

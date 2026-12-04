@@ -19,6 +19,19 @@ use crate::store;
 pub const UNAUTH_WORKSPACE: &str = "_logged_out";
 
 pub const DEFAULT_SERVER_URL: &str = "https://brower.phamlam.io.vn";
+const LEGACY_WORKERS_HOST: &str = "lpbrowser-sync.msngan.workers.dev";
+
+/// Rewrite the retired `*.workers.dev` default hostname onto the canonical custom domain.
+pub fn canonical_server_url(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.eq_ignore_ascii_case("https://lpbrowser-sync.msngan.workers.dev")
+        || trimmed.eq_ignore_ascii_case("http://lpbrowser-sync.msngan.workers.dev")
+        || trimmed.eq_ignore_ascii_case(LEGACY_WORKERS_HOST)
+    {
+        return DEFAULT_SERVER_URL.to_string();
+    }
+    trimmed.to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ManagedUser {
@@ -154,8 +167,26 @@ fn load_saved() -> Result<SavedAccount> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => SavedAccount::default(),
         Err(e) => return Err(e).with_context(|| format!("read {}", p.display())),
     };
+    let mut changed = false;
     if saved.device_id.is_empty() {
         saved.device_id = uuid::Uuid::new_v4().to_string();
+        changed = true;
+    }
+    if let Some(active) = saved.active.as_mut() {
+        let next = canonical_server_url(&active.server);
+        if next != active.server {
+            active.server = next;
+            changed = true;
+        }
+    }
+    if let Some(last) = saved.last_server.as_mut() {
+        let next = canonical_server_url(last);
+        if next != *last {
+            *last = next;
+            changed = true;
+        }
+    }
+    if changed {
         let _ = save_saved(&saved);
     }
     if let Ok(mut g) = cache_cell().write() {
@@ -204,7 +235,8 @@ pub fn normalize_server_url(raw: &str) -> Result<String> {
             format!("https://{trimmed}")
         }
     };
-    crate::team::server_base(&with_scheme)
+    let base = crate::team::server_base(&with_scheme)?;
+    Ok(canonical_server_url(&base))
 }
 
 /// Check if pre-account legacy profiles exist in `machine_config_root()/profiles`.

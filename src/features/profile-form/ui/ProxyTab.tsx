@@ -1,4 +1,4 @@
-/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
+/* Hallmark - pre-emit critique: P5 H5 E5 S5 R5 V5 */
 import { useMemo, useState } from "react";
 import { cn } from "@proxyshard/shardx-ui-kit";
 import { patchDraft, patchForm, type ProfileFormDraft } from "../model/useProfileForm";
@@ -300,19 +300,19 @@ export function ProxyTab({ draft }: { draft: ProfileFormDraft }) {
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_130px] gap-2.5">
             <div className="flex flex-col gap-1">
               <label className="text-[11px] font-medium text-text-sub-600">
-                Host / Địa chỉ IP <span className="font-normal text-text-soft-400">(dán nhanh host:port:user:pass)</span>
+                Máy chủ / Địa chỉ IP <span className="font-normal text-text-soft-400">(dán nhanh host:port:user:pass)</span>
               </label>
               <input
                 type="text"
                 value={host}
-                placeholder="192.168.1.1 hoặc dán chuỗi proxy..."
+                placeholder="192.168.1.1 hoặc dán chuỗi proxy…"
                 onChange={(e) => parseAndApplyProxyString(e.target.value)}
                 className={cn(fieldCls, "font-mono")}
               />
             </div>
 
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-text-sub-600">Port</label>
+              <label className="text-[11px] font-medium text-text-sub-600">Cổng (Port)</label>
               <input
                 type="text"
                 inputMode="numeric"
@@ -332,7 +332,7 @@ export function ProxyTab({ draft }: { draft: ProfileFormDraft }) {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-text-sub-600">Username</label>
+              <label className="text-[11px] font-medium text-text-sub-600">Tên đăng nhập</label>
               <input
                 type="text"
                 value={username}
@@ -348,7 +348,7 @@ export function ProxyTab({ draft }: { draft: ProfileFormDraft }) {
             </div>
 
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-text-sub-600">Password</label>
+              <label className="text-[11px] font-medium text-text-sub-600">Mật khẩu</label>
               <div className="relative">
                 <input
                   type={showPass ? "text" : "password"}
@@ -407,7 +407,7 @@ export function ProxyTab({ draft }: { draft: ProfileFormDraft }) {
             <span className="font-mono font-semibold text-text-strong-950">{testResult.ip || "Đã kết nối"}</span>
             {testResult.country_code && <CountryFlag cc={testResult.country_code} height={12} />}
             <span className="text-text-sub-600 truncate">
-              {testResult.country || testResult.country_code}{testResult.isp ? ` · ${testResult.isp}` : ""}
+              {testResult.country || testResult.country_code}{testResult.isp ? ` - ${testResult.isp}` : ""}
             </span>
           </div>
           <div className="flex items-center gap-1.5">
@@ -429,7 +429,7 @@ export function ProxyTab({ draft }: { draft: ProfileFormDraft }) {
                   title={testResult.udp_error || "Proxy chỉ hỗ trợ TCP — trình duyệt sẽ tự động dùng cầu nối TCP an toàn"}
                   className="rounded bg-bg-weak-50 border border-stroke-soft-200 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-text-sub-600"
                 >
-                  TCP-only
+                  Chỉ TCP
                 </span>
               )
             )}

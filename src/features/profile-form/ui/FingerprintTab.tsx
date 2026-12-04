@@ -1,4 +1,4 @@
-/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
+/* Hallmark - pre-emit critique: P5 H5 E5 S5 R5 V5 */
 import { useT } from "../../../shared/i18n";
 import { useProfile, type ProfileForm } from "../../../entities/profile";
 import {
@@ -64,7 +64,7 @@ export function FingerprintTab({ draft }: { draft: ProfileFormDraft }) {
           </div>
           <span className="inline-flex items-center gap-1.5 text-[11px] text-text-soft-400">
             <GhostModeIcon className="size-[17px]" />
-            Fingerprint Protection
+            {t("profileForm.groupPrivacy")}
           </span>
         </div>
 

@@ -11,6 +11,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { serveAdminPortalHtml, serveBrandIcon } from "./admin-portal.mjs";
+import { serveHeroVisual, serveOgImage } from "./media-assets.mjs";
 
 const NATIVE_HTTPS_KEY = "native-https";
 const ADMIN_ID = "admin";
@@ -1510,6 +1511,15 @@ function formatManagedUser(row) {
     has_password: true,
     profile_count: Number(row.profile_count || 0),
     device_count: Number(row.device_count || 0),
+    proxy_count: Number(row.proxy_count || 0),
+    folder_count: Number(row.folder_count || 0),
+    tag_count: Number(row.tag_count || 0),
+    bookmark_count: Number(row.bookmark_count || 0),
+    automation_count: Number(row.automation_count || 0),
+    extension_count: Number(row.extension_count || 0),
+    storage_bytes: Number(row.storage_bytes || 0),
+    open_lease_count: Number(row.open_lease_count || 0),
+    last_sync_at: row.last_sync_at ?? null,
     grants: [],
   };
 }
@@ -1639,18 +1649,151 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
     }
   }
 
+  if (parts.length === 1 && parts[0] === "overview" && method === "GET") {
+    const now = caller.now;
+    const [
+      userRows,
+      profAgg,
+      proxyAgg,
+      folderAgg,
+      itemAgg,
+      leaseAgg,
+      sessAgg,
+      recentSessions,
+      adminOwnProf,
+    ] = await env.DB.batch([
+      env.DB.prepare("SELECT active, expires_at, created_at, last_seen_at FROM users"),
+      env.DB.prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(session_size), 0) AS bytes, MAX(updated_at) AS last_sync FROM profiles WHERE user_id != ?").bind(ADMIN_ID),
+      env.DB.prepare("SELECT COUNT(*) AS cnt FROM proxies WHERE user_id != ?").bind(ADMIN_ID),
+      env.DB.prepare("SELECT COUNT(*) AS cnt FROM folders WHERE user_id != ?").bind(ADMIN_ID),
+      env.DB.prepare("SELECT kind, COUNT(*) AS cnt, COALESCE(SUM(package_size), 0) AS bytes FROM items WHERE user_id != ? GROUP BY kind").bind(ADMIN_ID),
+      env.DB.prepare("SELECT COUNT(*) AS cnt FROM leases WHERE expires_at > ?").bind(now),
+      env.DB.prepare(
+        "SELECT COUNT(*) AS sess_cnt, COUNT(DISTINCT CASE WHEN s.device_id != '' THEN s.user_id || ':' || s.device_id ELSE s.token_hash END) AS dev_cnt " +
+          "FROM user_sessions s JOIN users u ON u.id = s.user_id AND u.epoch = s.epoch WHERE s.is_admin = 0"
+      ),
+      env.DB.prepare(
+        "SELECT substr(s.token_hash, 1, 16) AS session_id, s.user_id, u.name AS user_name, u.username, s.device_id, s.device_name, s.created_at, s.last_seen_at " +
+          "FROM user_sessions s JOIN users u ON u.id = s.user_id AND u.epoch = s.epoch " +
+          "WHERE s.is_admin = 0 ORDER BY s.last_seen_at DESC LIMIT 10"
+      ),
+      env.DB.prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(session_size), 0) AS bytes FROM profiles WHERE user_id = ?").bind(ADMIN_ID),
+    ]);
+
+    let activeCount = 0;
+    let soonCount = 0;
+    let expiredCount = 0;
+    let disabledCount = 0;
+    let active24h = 0;
+    let active7d = 0;
+    let created7d = 0;
+    const allUsers = userRows.results || [];
+    for (const u of allUsers) {
+      if (!u.active) {
+        disabledCount++;
+      } else if (u.expires_at && now >= Number(u.expires_at)) {
+        expiredCount++;
+      } else {
+        activeCount++;
+        if (u.expires_at && Number(u.expires_at) - now <= 7 * 86400) soonCount++;
+      }
+      if (u.last_seen_at && now - Number(u.last_seen_at) <= 86400) active24h++;
+      if (u.last_seen_at && now - Number(u.last_seen_at) <= 7 * 86400) active7d++;
+      if (u.created_at && now - Number(u.created_at) <= 7 * 86400) created7d++;
+    }
+
+    const itemCounts = { tag: 0, bookmark: 0, automation: 0, extension: 0, sync: 0 };
+    let pkgBytes = 0;
+    for (const row of itemAgg.results || []) {
+      itemCounts[row.kind] = Number(row.cnt || 0);
+      pkgBytes += Number(row.bytes || 0);
+    }
+
+    const pRow = (profAgg.results || [])[0] || {};
+    const prRow = (proxyAgg.results || [])[0] || {};
+    const fRow = (folderAgg.results || [])[0] || {};
+    const lRow = (leaseAgg.results || [])[0] || {};
+    const sRow = (sessAgg.results || [])[0] || {};
+    const aRow = (adminOwnProf.results || [])[0] || {};
+
+    return jsonResponse({
+      server: {
+        id: meta.get("team_id") || "lpbrowser-cloud",
+        name: meta.get("team_name") || "LPBrowser Cloud",
+        time: now,
+        admin_username: meta.get("admin_username") || "admin",
+        admin_email: meta.get("admin_email") || null,
+        admin_profile_count: Number(aRow.cnt || 0),
+        admin_storage_bytes: Number(aRow.bytes || 0),
+      },
+      users: {
+        total: allUsers.length,
+        active: activeCount,
+        expiring_soon: soonCount,
+        expired: expiredCount,
+        disabled: disabledCount,
+        active_24h: active24h,
+        active_7d: active7d,
+        created_7d: created7d,
+      },
+      resources: {
+        profiles: Number(pRow.cnt || 0),
+        proxies: Number(prRow.cnt || 0),
+        folders: Number(fRow.cnt || 0),
+        tags: itemCounts.tag,
+        bookmarks: itemCounts.bookmark,
+        automation: itemCounts.automation,
+        extensions: itemCounts.extension,
+        storage_bytes: Number(pRow.bytes || 0) + pkgBytes,
+        active_sessions: Number(sRow.sess_cnt || 0),
+        active_devices: Number(sRow.dev_cnt || 0),
+        open_leases: Number(lRow.cnt || 0),
+        last_sync_at: pRow.last_sync ?? null,
+      },
+      recent_sessions: (recentSessions.results || []).map((r) => ({
+        session_id: r.session_id,
+        user_id: r.user_id,
+        user_name: r.user_name,
+        username: r.username,
+        device_id: r.device_id || "",
+        device_name: r.device_name || "LPBrowser PC",
+        created_at: r.created_at,
+        last_seen_at: r.last_seen_at,
+      })),
+    });
+  }
+
   const selectUserSql =
     "SELECT u.id, u.name, u.username, u.email, u.active, u.expires_at, u.max_profiles, u.note, " +
     "u.created_at, u.epoch, u.last_seen_at, " +
     "COALESCE(p.cnt, 0) AS profile_count, " +
-    "COALESCE(d.dcnt, 0) AS device_count " +
+    "COALESCE(p.sess_bytes, 0) + COALESCE(it.pkg_bytes, 0) AS storage_bytes, " +
+    "p.last_sync_at AS last_sync_at, " +
+    "COALESCE(d.dcnt, 0) AS device_count, " +
+    "COALESCE(pr.cnt, 0) AS proxy_count, " +
+    "COALESCE(f.cnt, 0) AS folder_count, " +
+    "COALESCE(it.tag_cnt, 0) AS tag_count, " +
+    "COALESCE(it.bm_cnt, 0) AS bookmark_count, " +
+    "COALESCE(it.auto_cnt, 0) AS automation_count, " +
+    "COALESCE(it.ext_cnt, 0) AS extension_count, " +
+    "COALESCE(ls.lcnt, 0) AS open_lease_count " +
     "FROM users u " +
-    "LEFT JOIN (SELECT user_id, COUNT(*) AS cnt FROM profiles GROUP BY user_id) p ON p.user_id = u.id " +
-    "LEFT JOIN (SELECT s.user_id, s.epoch, COUNT(DISTINCT CASE WHEN s.device_id != '' THEN s.device_id ELSE s.token_hash END) AS dcnt FROM user_sessions s GROUP BY s.user_id, s.epoch) d ON d.user_id = u.id AND d.epoch = u.epoch ";
+    "LEFT JOIN (SELECT user_id, COUNT(*) AS cnt, COALESCE(SUM(session_size), 0) AS sess_bytes, MAX(updated_at) AS last_sync_at FROM profiles GROUP BY user_id) p ON p.user_id = u.id " +
+    "LEFT JOIN (SELECT s.user_id, s.epoch, COUNT(DISTINCT CASE WHEN s.device_id != '' THEN s.device_id ELSE s.token_hash END) AS dcnt FROM user_sessions s GROUP BY s.user_id, s.epoch) d ON d.user_id = u.id AND d.epoch = u.epoch " +
+    "LEFT JOIN (SELECT user_id, COUNT(*) AS cnt FROM proxies GROUP BY user_id) pr ON pr.user_id = u.id " +
+    "LEFT JOIN (SELECT user_id, COUNT(*) AS cnt FROM folders GROUP BY user_id) f ON f.user_id = u.id " +
+    "LEFT JOIN (SELECT user_id, " +
+      "SUM(CASE WHEN kind = 'tag' THEN 1 ELSE 0 END) AS tag_cnt, " +
+      "SUM(CASE WHEN kind = 'bookmark' THEN 1 ELSE 0 END) AS bm_cnt, " +
+      "SUM(CASE WHEN kind = 'automation' THEN 1 ELSE 0 END) AS auto_cnt, " +
+      "SUM(CASE WHEN kind = 'extension' THEN 1 ELSE 0 END) AS ext_cnt, " +
+      "COALESCE(SUM(package_size), 0) AS pkg_bytes " +
+      "FROM items GROUP BY user_id) it ON it.user_id = u.id " +
+    "LEFT JOIN (SELECT user_id, COUNT(*) AS lcnt FROM leases WHERE expires_at > ? GROUP BY user_id) ls ON ls.user_id = u.id ";
 
   if (parts.length >= 1 && (parts[0] === "users" || parts[0] === "members")) {
     if (parts.length === 1 && method === "GET") {
-      const res = await env.DB.prepare(selectUserSql + "ORDER BY u.created_at DESC").all();
+      const res = await env.DB.prepare(selectUserSql + "ORDER BY u.created_at DESC").bind(caller.now).all();
       return jsonResponse((res.results || []).map(formatManagedUser));
     }
 
@@ -1720,7 +1863,7 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
         )
         .run();
 
-      const createdRow = await env.DB.prepare(selectUserSql + "WHERE u.id = ?").bind(userId).first();
+      const createdRow = await env.DB.prepare(selectUserSql + "WHERE u.id = ?").bind(caller.now, userId).first();
       return jsonResponse(
         {
           ...formatManagedUser(createdRow),
@@ -1735,7 +1878,135 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
       if (!userId) return errorResponse(400, "bad_request", "invalid user id");
 
       const fetchOne = async () =>
-        env.DB.prepare(selectUserSql + "WHERE u.id = ?").bind(userId).first();
+        env.DB.prepare(selectUserSql + "WHERE u.id = ?").bind(caller.now, userId).first();
+
+      if (parts.length === 3 && parts[2] === "details" && method === "GET") {
+        const userRow = await fetchOne();
+        if (!userRow) return errorResponse(404, "not_found", "user account not found");
+
+        const [sessRes, profRes, leaseRes, proxyRes, folderRes, extRes] = await env.DB.batch([
+          env.DB.prepare(
+            "SELECT substr(token_hash, 1, 16) AS session_id, device_id, device_name, created_at, last_seen_at " +
+              "FROM user_sessions WHERE user_id = ? AND epoch = ? ORDER BY last_seen_at DESC LIMIT 50"
+          ).bind(userId, userRow.epoch || 1),
+          env.DB.prepare(
+            "SELECT id, name, folder, revision, created_at, updated_at, session_rev, session_size, card_json " +
+              "FROM profiles WHERE user_id = ? ORDER BY updated_at DESC LIMIT 200"
+          ).bind(userId),
+          env.DB.prepare(
+            "SELECT profile_id, device_id, device_name, acquired_at, expires_at " +
+              "FROM leases WHERE user_id = ? AND expires_at > ?"
+          ).bind(userId, caller.now),
+          env.DB.prepare(
+            "SELECT id, name, kind, country, updated_at FROM proxies WHERE user_id = ? ORDER BY updated_at DESC LIMIT 100"
+          ).bind(userId),
+          env.DB.prepare(
+            "SELECT name, color, updated_at FROM folders WHERE user_id = ? ORDER BY name ASC LIMIT 100"
+          ).bind(userId),
+          env.DB.prepare(
+            "SELECT id, name, package_rev, package_size, updated_at FROM items WHERE user_id = ? AND kind = 'extension' ORDER BY updated_at DESC LIMIT 100"
+          ).bind(userId),
+        ]);
+
+        const leaseMap = new Map();
+        for (const l of leaseRes.results || []) {
+          leaseMap.set(l.profile_id, {
+            device_id: l.device_id,
+            device_name: l.device_name || "LPBrowser PC",
+            acquired_at: l.acquired_at,
+            expires_at: l.expires_at,
+          });
+        }
+
+        const profiles = (profRes.results || []).map((p) => {
+          const card = parseCard(p.card_json);
+          return {
+            id: p.id,
+            name: p.name,
+            folder: p.folder || "",
+            revision: p.revision || 1,
+            created_at: p.created_at ?? null,
+            updated_at: p.updated_at,
+            session_rev: p.session_rev || 0,
+            session_size: Number(p.session_size || 0),
+            has_proxy: Boolean(card.proxy_id),
+            tags: card.tags || [],
+            open_on: leaseMap.get(p.id) || null,
+          };
+        });
+
+        const sessions = (sessRes.results || []).map((s) => ({
+          session_id: s.session_id,
+          device_id: s.device_id || "",
+          device_name: s.device_name || "LPBrowser PC",
+          created_at: s.created_at,
+          last_seen_at: s.last_seen_at,
+        }));
+
+        return jsonResponse({
+          user: formatManagedUser(userRow),
+          sessions,
+          profiles,
+          proxies: (proxyRes.results || []).map((pr) => ({
+            id: pr.id,
+            name: pr.name,
+            kind: pr.kind || "socks5",
+            country: pr.country || "",
+            updated_at: pr.updated_at,
+          })),
+          folders: (folderRes.results || []).map((f) => ({
+            name: f.name,
+            color: f.color || "",
+            updated_at: f.updated_at,
+          })),
+          extensions: (extRes.results || []).map((ex) => ({
+            id: ex.id,
+            name: ex.name || ex.id,
+            package_rev: ex.package_rev || 0,
+            package_size: Number(ex.package_size || 0),
+            updated_at: ex.updated_at,
+          })),
+          server_time: caller.now,
+        });
+      }
+
+      if (parts.length === 4 && parts[2] === "sessions" && method === "DELETE") {
+        const sessionPrefix = decodeSeg(parts[3]);
+        if (!sessionPrefix || sessionPrefix.length < 8) {
+          return errorResponse(400, "bad_request", "invalid session id");
+        }
+        const target = await env.DB.prepare(
+          "SELECT token_hash, device_id FROM user_sessions WHERE user_id = ? AND substr(token_hash, 1, 16) = ? LIMIT 1"
+        )
+          .bind(userId, sessionPrefix)
+          .first();
+        if (!target) {
+          return errorResponse(404, "not_found", "session not found");
+        }
+        await env.DB.prepare("DELETE FROM user_sessions WHERE token_hash = ?")
+          .bind(target.token_hash)
+          .run();
+        if (target.device_id) {
+          const remaining = await env.DB.prepare(
+            "SELECT 1 FROM user_sessions WHERE user_id = ? AND device_id = ? LIMIT 1"
+          )
+            .bind(userId, target.device_id)
+            .first();
+          if (!remaining) {
+            await env.DB.prepare("DELETE FROM leases WHERE user_id = ? AND device_id = ?")
+              .bind(userId, target.device_id)
+              .run();
+          }
+        }
+        ctx.waitUntil(
+          notifyUserHub(env, userId, {
+            event: { kind: "token-replaced" },
+            onlyTokenHash: target.token_hash,
+            closeMatched: true,
+          })
+        );
+        return new Response(null, { status: 204 });
+      }
 
       if (parts.length === 3 && parts[2] === "credentials" && method === "PUT") {
         const current = await env.DB.prepare(
@@ -1958,9 +2229,13 @@ export class UserHubDO extends DurableObject {
       const text = JSON.stringify(payload.event);
       const excludeDev = payload.excludeDeviceId ? "dev:" + payload.excludeDeviceId : null;
       const excludeTok = payload.excludeTokenHash ? "tok:" + payload.excludeTokenHash : null;
+      const onlyTok = payload.onlyTokenHash ? "tok:" + payload.onlyTokenHash : null;
 
       for (const ws of this.ctx.getWebSockets()) {
         const tags = this.ctx.getTags(ws);
+        if (onlyTok && !tags.includes(onlyTok)) {
+          continue;
+        }
         if (excludeDev && payload.excludeDeviceId && tags.includes(excludeDev)) {
           continue;
         }
@@ -2113,6 +2388,41 @@ export default {
         return serveBrandIcon();
       }
 
+      if (path === "/hero-visual.jpg" && method === "GET") {
+        return serveHeroVisual();
+      }
+
+      if ((path === "/og-image.jpg" || path === "/og-image.png") && method === "GET") {
+        return serveOgImage();
+      }
+
+      if (path === "/robots.txt" && method === "GET") {
+        return new Response("User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /me\nDisallow: /auth/\n", {
+          status: 200,
+          headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" },
+        });
+      }
+
+      if (path === "/site.webmanifest" && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            name: "LPBrowser Cloud — Quản lý Hồ sơ & Bản quyền Key",
+            short_name: "LPBrowser Cloud",
+            description: "Hệ thống quản lý người dùng, cấp mã Key và đồng bộ hồ sơ trình duyệt LPBrowser đám mây tại brower.phamlam.io.vn.",
+            start_url: "/",
+            display: "standalone",
+            background_color: "#0b1120",
+            theme_color: "#0284c7",
+            lang: "vi",
+            icons: [{ src: "/favicon.png", sizes: "64x64", type: "image/png" }],
+          }),
+          {
+            status: 200,
+            headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=86400" },
+          }
+        );
+      }
+
       if ((path === "/" || path === "/admin" || path === "/login") && method === "GET") {
         return serveAdminPortalHtml();
       }
@@ -2149,6 +2459,38 @@ export default {
       }
 
       if (path === "/me" && method === "GET") {
+        let stats = null;
+        if (!caller.admin) {
+          const [profAgg, proxyAgg, folderAgg, itemAgg, devAgg, leaseAgg, userMeta] = await env.DB.batch([
+            env.DB.prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(session_size), 0) AS bytes, MAX(updated_at) AS last_sync FROM profiles WHERE user_id = ?").bind(caller.id),
+            env.DB.prepare("SELECT COUNT(*) AS cnt FROM proxies WHERE user_id = ?").bind(caller.id),
+            env.DB.prepare("SELECT COUNT(*) AS cnt FROM folders WHERE user_id = ?").bind(caller.id),
+            env.DB.prepare("SELECT COUNT(*) AS ext_cnt, COALESCE(SUM(package_size), 0) AS bytes FROM items WHERE user_id = ? AND kind = 'extension'").bind(caller.id),
+            env.DB.prepare("SELECT COUNT(DISTINCT CASE WHEN device_id != '' THEN device_id ELSE token_hash END) AS dcnt FROM user_sessions WHERE user_id = ? AND epoch = ?").bind(caller.id, caller.epoch),
+            env.DB.prepare("SELECT COUNT(*) AS lcnt FROM leases WHERE user_id = ? AND expires_at > ?").bind(caller.id, caller.now),
+            env.DB.prepare("SELECT created_at, last_seen_at, note FROM users WHERE id = ?").bind(caller.id),
+          ]);
+          const p = (profAgg.results || [])[0] || {};
+          const pr = (proxyAgg.results || [])[0] || {};
+          const f = (folderAgg.results || [])[0] || {};
+          const it = (itemAgg.results || [])[0] || {};
+          const d = (devAgg.results || [])[0] || {};
+          const l = (leaseAgg.results || [])[0] || {};
+          const um = (userMeta.results || [])[0] || {};
+          stats = {
+            profile_count: Number(p.cnt || 0),
+            proxy_count: Number(pr.cnt || 0),
+            folder_count: Number(f.cnt || 0),
+            extension_count: Number(it.ext_cnt || 0),
+            device_count: Number(d.dcnt || 0),
+            open_lease_count: Number(l.lcnt || 0),
+            storage_bytes: Number(p.bytes || 0) + Number(it.bytes || 0),
+            last_sync_at: p.last_sync ?? null,
+            created_at: um.created_at ?? null,
+            last_seen_at: um.last_seen_at ?? null,
+            note: um.note || "",
+          };
+        }
         return jsonResponse({
           team: {
             id: meta.get("team_id") || "lpbrowser-cloud",
@@ -2168,6 +2510,7 @@ export default {
             expires_at: caller.expiresAt,
             max_profiles: caller.maxProfiles,
           },
+          ...(stats ? { stats } : {}),
         });
       }
 
