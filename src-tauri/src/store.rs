@@ -123,6 +123,130 @@ pub fn set_data_root(root: Option<PathBuf>) {
     }
 }
 
+/// Canonical data root for an account workspace given the user-configured base
+/// path (`settings.data_root`). Idempotent: if `base` already ends with
+/// `accounts/<workspace>`, it is returned as-is so re-migrating or restarting
+/// never nests `accounts/<ws>/accounts/<ws>`.
+pub fn resolve_workspace_data_root(base: &Path, workspace: Option<&str>) -> PathBuf {
+    let Some(ws) = workspace.filter(|k| !k.trim().is_empty() && *k != "_logged_out") else {
+        return base.to_path_buf();
+    };
+    let normals: Vec<&std::ffi::OsStr> = base
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => Some(s),
+            _ => None,
+        })
+        .collect();
+    if normals.len() >= 2 {
+        let prev = normals[normals.len() - 2].to_string_lossy();
+        let last = normals[normals.len() - 1].to_string_lossy();
+        #[cfg(windows)]
+        let matches_ws = prev.eq_ignore_ascii_case("accounts") && last.eq_ignore_ascii_case(ws);
+        #[cfg(not(windows))]
+        let matches_ws = prev == "accounts" && last == ws;
+        if matches_ws {
+            return base.to_path_buf();
+        }
+    }
+    base.join("accounts").join(ws)
+}
+
+fn dir_has_json_files(dir: &Path) -> bool {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    rd.flatten().any(|e| {
+        !is_os_litter(&e.file_name())
+            && e.path()
+                .extension()
+                .and_then(|x| x.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+    })
+}
+
+fn dir_is_empty(dir: &Path) -> bool {
+    let Ok(mut rd) = std::fs::read_dir(dir) else {
+        return true;
+    };
+    rd.next().is_none()
+}
+
+fn move_dir_fallback_copy(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)?.flatten() {
+        if is_os_litter(&entry.file_name()) {
+            continue;
+        }
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        match entry.file_type() {
+            Ok(t) if t.is_dir() => move_dir_fallback_copy(&from, &to)?,
+            Ok(_) => {
+                if !to.exists() {
+                    let _ = std::fs::copy(&from, &to);
+                }
+            }
+            Err(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// Auto-recovery for users who previously moved their storage folder when
+/// `migrate.rs` wrote flat into `<base>/profiles/` while startup read
+/// `<base>/accounts/<ws>/profiles/`. Atomically relocates stranded folders
+/// into `target` when `target/profiles` is still empty.
+pub fn heal_flat_data_root_into_workspace(base: &Path, target: &Path) -> bool {
+    if base == target {
+        return false;
+    }
+    let flat_profiles = base.join("profiles");
+    if !dir_has_json_files(&flat_profiles) {
+        return false;
+    }
+    let ws_profiles = target.join("profiles");
+    if dir_has_json_files(&ws_profiles) {
+        return false;
+    }
+    if std::fs::create_dir_all(target).is_err() {
+        return false;
+    }
+    const DATA_DIRS: &[&str] = &["profiles", "user-data", "extensions", "trash", "team-open", "protected"];
+    let mut moved_any = false;
+    for name in DATA_DIRS {
+        let from = base.join(name);
+        if !from.is_dir() {
+            continue;
+        }
+        let to = target.join(name);
+        if to.exists() {
+            if dir_is_empty(&to) {
+                let _ = std::fs::remove_dir(&to);
+            } else {
+                continue;
+            }
+        }
+        match std::fs::rename(&from, &to) {
+            Ok(()) => moved_any = true,
+            Err(_) => {
+                if move_dir_fallback_copy(&from, &to).is_ok() {
+                    let _ = std::fs::remove_dir_all(&from);
+                    moved_any = true;
+                }
+            }
+        }
+    }
+    if moved_any {
+        eprintln!(
+            "[store] recovered stranded flat data from {} into workspace {}",
+            base.display(),
+            target.display()
+        );
+    }
+    moved_any
+}
+
 /// Where profiles, user-data, extensions and the trash live.
 pub fn data_root() -> Result<PathBuf> {
     let over = data_root_cell().read().ok().and_then(|g| g.clone());

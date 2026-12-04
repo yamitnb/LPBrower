@@ -246,6 +246,9 @@ pub fn set_kinds(kinds: Kinds) -> Result<SyncState> {
 
 /// Sync now: answered at once as "syncing", the end told as `sync-changed`.
 pub async fn sync_now() -> Result<SyncState> {
+    if crate::migrate::in_progress() {
+        bail!("storage folder is moving — wait until it finishes");
+    }
     let place = connected()?;
     if book::read().removed {
         bail!(REMOVED);
@@ -258,7 +261,12 @@ pub async fn sync_now() -> Result<SyncState> {
         changed();
         bail!(no_answer(&place.server));
     }
-    run().syncing = true;
+    {
+        let mut r = run();
+        r.syncing = true;
+        r.offline = false;
+        r.error = None;
+    }
     let st = changed();
     super::live::spawn(async {
         cycle::run_once().await;
@@ -577,7 +585,10 @@ pub fn start() {
             let every = if run().offline { RETRY } else { EVERY };
             let _ = tokio::time::timeout(every, WAKE.notified()).await;
             tokio::time::sleep(SETTLE).await;
-            if crate::team::sync_place().is_some() && !super::reap::in_reaper() {
+            if crate::team::sync_place().is_some()
+                && !super::reap::in_reaper()
+                && !crate::migrate::in_progress()
+            {
                 cycle::run_once().await;
             }
         }
@@ -665,6 +676,26 @@ pub fn note_session_dirty(id: &str) {
     let _ = book::change(|b| {
         b.sessions.entry(id.to_string()).or_default().dirty = true;
     });
+    nudge();
+}
+
+/// Wait for any in-flight sync cycle to finish and hold the sync lock across
+/// a storage migration so background sync can never race with moving files.
+pub async fn lock_for_migration() -> tokio::sync::MutexGuard<'static, ()> {
+    cycle::lock().await
+}
+
+/// Called right after `data_root` has moved: clears stale local sync errors,
+/// rescans the moved folder, notifies UI stores, and nudges a fresh sync pass.
+pub fn after_data_root_moved() {
+    {
+        let mut r = run();
+        r.error = None;
+        r.offline = false;
+    }
+    cycle::scan();
+    changed();
+    rows_changed(&["profiles", "extensions", "trash"]);
     nudge();
 }
 

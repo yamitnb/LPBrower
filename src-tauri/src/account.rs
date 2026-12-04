@@ -222,7 +222,8 @@ pub fn has_legacy_local_data() -> bool {
     })
 }
 
-/// Apply the active workspace's custom `data_root` if configured in its `settings.json`.
+/// Apply the active workspace's custom `data_root` if configured in its `settings.json`,
+/// automatically healing any profiles stranded at the flat base path by older builds.
 pub fn apply_workspace_data_root(workspace_key: Option<&str>) {
     let Some(ws) = workspace_key.filter(|k| !k.is_empty() && *k != UNAUTH_WORKSPACE) else {
         store::set_data_root(None);
@@ -230,7 +231,10 @@ pub fn apply_workspace_data_root(workspace_key: Option<&str>) {
     };
     if let Ok(s) = crate::settings::load() {
         if let Some(root) = s.data_root.as_deref().filter(|r| !r.is_empty()) {
-            store::set_data_root(Some(PathBuf::from(root).join("accounts").join(ws)));
+            let base = PathBuf::from(root);
+            let target = store::resolve_workspace_data_root(&base, Some(ws));
+            store::heal_flat_data_root_into_workspace(&base, &target);
+            store::set_data_root(Some(target));
             return;
         }
     }
@@ -915,12 +919,43 @@ mod tests {
             let synced_views = get_views().unwrap();
             assert_eq!(synced_views["views"][0]["name"], "My Work");
 
+            // Alice moves her local storage folder on Device 2, simulates an app restart,
+            // verifies zero profiles vanish and server sync stays healthy, then creates a
+            // second profile in the moved folder and verifies it syncs to the server!
+            let moved_base = _pc2.path.join("custom-storage-drive");
+            {
+                let _sync_guard = crate::space::sync::lock_for_migration().await;
+                let moved_count = crate::migrate::run_with(&moved_base, &|_| {}).unwrap();
+                assert!(moved_count >= 1);
+            }
+            crate::space::sync::after_data_root_moved();
+
+            // Simulate full app restart after changing local storage path:
+            store::set_data_root(None);
+            restore_at_start();
+            let after_restart = crate::space::profile::list_all().unwrap();
+            assert_eq!(after_restart.len(), 1, "profile must remain intact after storage move + restart");
+            assert_eq!(after_restart[0].id, "prof-alice-1");
+
+            // Create a second profile in the moved storage folder and flush to server:
+            let p2_json = json!({
+                "_meta": { "id": "prof-alice-2", "folder": "Work" },
+                "name": "Alice Moved Storage Profile"
+            });
+            let mut stored2: crate::space::profile::StoredProfile = serde_json::from_value(p2_json).unwrap();
+            crate::space::profile::save_raw(&mut stored2).unwrap();
+            crate::space::sync::flush_for_logout().await;
+            let sync_st = crate::space::sync::state();
+            assert_eq!(sync_st.status.error, None, "sync must have zero errors after storage move");
+
             // Alice changes her own password on Device 2 and verifies login works with the new password.
             change_password("alicePass123", "newSecret789").await.unwrap();
             logout().await.unwrap();
             assert!(login(&srv.url, "alice", "alicePass123").await.is_err());
             let st3 = login(&srv.url, "alice", "newSecret789").await.unwrap();
             assert_eq!(st3.session.unwrap().username, "alice");
+            let both = crate::space::profile::list_all().unwrap();
+            assert_eq!(both.len(), 2, "both original and post-migration profiles stay synced");
             logout().await.unwrap();
         }
 

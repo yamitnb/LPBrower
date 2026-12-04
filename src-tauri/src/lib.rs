@@ -1266,17 +1266,24 @@ fn data_root_get() -> Result<DataRootInfo, String> {
     })
 }
 
-/// Progress goes out as `data-migration` events; nothing launches until done.
+/// Progress goes out as `data-migration` events; nothing launches or syncs until done.
 #[tauri::command]
 async fn data_root_migrate(app: tauri::AppHandle, path: String) -> Result<u64, String> {
     if !process::Tracker::shared().running().is_empty() {
         return Err("close every running profile first".into());
     }
+    // Wait for any in-flight cloud sync cycle to finish and hold the sync lock
+    // for the entire migration so background sync can never observe half-moved
+    // folders or delete profiles from the server during a storage move.
+    let _sync_guard = space::sync::lock_for_migration().await;
     let dst = std::path::PathBuf::from(&path);
-    tauri::async_runtime::spawn_blocking(move || migrate::run(&app, &dst))
+    let moved = tauri::async_runtime::spawn_blocking(move || migrate::run(&app, &dst))
         .await
         .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    drop(_sync_guard);
+    space::sync::after_data_root_moved();
+    Ok(moved)
 }
 
 #[tauri::command]
@@ -3788,21 +3795,10 @@ pub fn run() {
             // the window opens on "A reset didn’t finish" (undo or finish).
             let reset_pending = reset::check_pending();
 
-            // Activate the logged-in account's isolated workspace (or the signed-out
-            // sandbox) BEFORE reading settings, profiles, or sync links.
+            // Activate the logged-in account's isolated workspace (and its custom
+            // `data_root`, auto-healing any legacy flat layout) BEFORE reading
+            // settings, profiles, or sync links.
             account::restore_at_start();
-
-            // Point the heavy directories wherever the operator moved them,
-            // before anything reads a profile.
-            if let Ok(s) = settings::load() {
-                if let Some(root) = s.data_root.as_deref().filter(|r| !r.is_empty()) {
-                    if let Some(ws) = store::account_workspace().filter(|w| w != account::UNAUTH_WORKSPACE) {
-                        store::set_data_root(Some(std::path::PathBuf::from(root).join("accounts").join(ws)));
-                    } else if store::account_workspace().is_none() {
-                        store::set_data_root(Some(std::path::PathBuf::from(root)));
-                    }
-                }
-            }
 
             if reset_pending {
                 return Ok(());

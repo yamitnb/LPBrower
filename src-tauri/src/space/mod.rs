@@ -677,6 +677,11 @@ pub mod profile {
     pub fn file_lock() -> std::sync::MutexGuard<'static, ()> {
         local::file_lock()
     }
+
+    /// Clear cached profile metadata after moving `data_root`.
+    pub fn clear_meta_cache() {
+        local::clear_meta_cache();
+    }
 }
 
 pub mod proxy {

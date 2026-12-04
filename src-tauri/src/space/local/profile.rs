@@ -266,6 +266,13 @@ fn meta_cache() -> &'static Mutex<MetaCacheMap> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Drop cached profile metadata after moving `data_root` or switching workspace.
+pub(in crate::space) fn clear_meta_cache() {
+    if let Ok(mut g) = meta_cache().lock() {
+        g.clear();
+    }
+}
+
 pub(in crate::space) fn list_all() -> Result<Vec<ProfileMeta>> {
     let dir = store::profiles_dir()?;
     let mut out = Vec::new();

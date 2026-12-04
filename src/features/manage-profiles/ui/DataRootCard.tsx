@@ -34,12 +34,16 @@ export function DataRootCard() {
   useEffect(() => { refresh(); }, []);
 
   useEffect(() => {
-    let un: (() => void) | undefined;
+    let unMig: (() => void) | undefined;
+    let unAcct: (() => void) | undefined;
     let disposed = false;
     listen<MigrationProgress>("data-migration", (e) => {
       setProgress(e.payload.phase === "done" ? null : e.payload);
-    }).then((fn) => { if (disposed) fn(); else un = fn; });
-    return () => { disposed = true; un?.(); };
+    }).then((fn) => { if (disposed) fn(); else unMig = fn; });
+    listen("account-changed", () => {
+      refresh();
+    }).then((fn) => { if (disposed) fn(); else unAcct = fn; });
+    return () => { disposed = true; unMig?.(); unAcct?.(); };
   }, []);
 
   const running = progress !== null;

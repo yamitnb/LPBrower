@@ -19,13 +19,20 @@ on:
         options:
           - arm64
           - universal
+      publish_release:
+        description: 'Upload built .dmg and .app.tar.gz to GitHub Release'
+        required: false
+        default: true
+        type: boolean
   push:
     branches:
       - main
       - build-macos
+    tags:
+      - 'v*'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-macos:
@@ -163,3 +170,28 @@ jobs:
           path: dist-macos/*
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish macOS installers to GitHub Release
+        if: >-
+          github.ref == 'refs/heads/main' ||
+          startsWith(github.ref, 'refs/tags/v') ||
+          (github.event_name == 'workflow_dispatch' && inputs.publish_release)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            VER=$(node -p "require('./package.json').version")
+            TAG="v${VER}"
+          fi
+          echo "Publishing macOS assets to GitHub Release ${TAG}..."
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist-macos/* --clobber
+          else
+            gh release create "${TAG}" dist-macos/* \
+              --title "LPBrowser ${TAG}" \
+              --notes "Automated macOS (${{ steps.target.outputs.suffix }}) build from commit ${GITHUB_SHA::7}."
+          fi

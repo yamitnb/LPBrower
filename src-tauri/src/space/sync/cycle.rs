@@ -244,12 +244,14 @@ async fn doc(c: &TeamClient) -> Result<bool, Stop> {
 
 /// A sync, start to end, with the status told as it goes.
 pub(super) async fn run_once() {
+    if crate::migrate::in_progress() {
+        return;
+    }
     let _turn = lock().await;
-    if crate::team::sync_place().is_none() {
+    if crate::migrate::in_progress() || crate::team::sync_place().is_none() {
         return;
     }
     run().syncing = true;
-    scan();
     changed();
     let result = match TeamClient::for_sync() {
         Ok(c) => cycle(&c).await,
@@ -277,6 +279,67 @@ pub(super) async fn run_once() {
     changed();
 }
 
+/// Server metadata snapshot fetched concurrently in one parallel burst per sync cycle,
+/// eliminating 8–10 sequential HTTP round-trips on every check.
+struct RemoteSnapshot {
+    profiles: Vec<ProfileRow>,
+    proxies: Vec<ProxyRow>,
+    folders: Option<Vec<FolderRow>>,
+    tags: Option<Vec<ItemRow>>,
+    bookmarks: Option<Vec<ItemRow>>,
+    automation: Option<Vec<ItemRow>>,
+    extensions: Option<Vec<ItemRow>>,
+    launcher_prefs: Option<ItemRow>,
+}
+
+async fn fetch_optional_items(c: &TeamClient, enabled: bool, key: &str) -> Result<Option<Vec<ItemRow>>, Stop> {
+    if !enabled {
+        return Ok(None);
+    }
+    Ok(Some(c.get::<Vec<ItemRow>>(&format!("/me/items/{key}")).await?))
+}
+
+async fn fetch_optional_folders(c: &TeamClient, enabled: bool) -> Result<Option<Vec<FolderRow>>, Stop> {
+    if !enabled {
+        return Ok(None);
+    }
+    Ok(Some(c.get::<Vec<FolderRow>>("/me/folders").await?))
+}
+
+async fn fetch_launcher_prefs(c: &TeamClient) -> Result<Option<ItemRow>, Stop> {
+    match c.get::<ItemRow>(PREFS_PATH).await {
+        Ok(r) => Ok(Some(r)),
+        Err(e) if e.status() == Some(404) => Ok(None),
+        Err(e) if fatal(&e) => Err(e.into()),
+        Err(_) => Ok(None),
+    }
+}
+
+async fn fetch_snapshot(c: &TeamClient, kinds: &Kinds) -> Result<RemoteSnapshot, Stop> {
+    let ext_ready = kinds.extensions && extension::settled().await;
+    let (profiles, proxies, folders, tags, bookmarks, automation, extensions, launcher_prefs) =
+        tokio::try_join!(
+            async { c.get::<Vec<ProfileRow>>("/me/profiles").await.map_err(Stop::from) },
+            async { c.get::<Vec<ProxyRow>>("/me/proxies").await.map_err(Stop::from) },
+            fetch_optional_folders(c, kinds.folders_tags),
+            fetch_optional_items(c, kinds.folders_tags, ItemKind::Tag.key()),
+            fetch_optional_items(c, kinds.bookmarks, ItemKind::Bookmark.key()),
+            fetch_optional_items(c, kinds.automation, ItemKind::Automation.key()),
+            fetch_optional_items(c, ext_ready, ItemKind::Extension.key()),
+            fetch_launcher_prefs(c),
+        )?;
+    Ok(RemoteSnapshot {
+        profiles,
+        proxies,
+        folders,
+        tags,
+        bookmarks,
+        automation,
+        extensions,
+        launcher_prefs,
+    })
+}
+
 async fn cycle(c: &TeamClient) -> Result<(), Stop> {
     if book::read().removed {
         return Err(Stop::Removed);
@@ -285,37 +348,44 @@ async fn cycle(c: &TeamClient) -> Result<(), Stop> {
     if doc(c).await? {
         told.topics.insert("profiles");
     }
-    let rows: Vec<ProfileRow> = c.get("/me/profiles").await?;
+    let kinds = book::read().kinds;
+    let snap = fetch_snapshot(c, &kinds).await?;
     let result = async {
         // Each phase's changes to the book are written however it ends.
         // Proxies and tags before the profiles that name them; folders after
         // the profiles have moved out of one deleted here.
-        let kinds = book::read().kinds;
+        let local_profs = local_profiles()?;
         let mut p = Patch::default();
-        let r = proxies(c, &rows, &mut p, &mut told).await;
+        let r = proxies(c, &snap.profiles, &snap.proxies, &local_profs, &mut p, &mut told).await;
         p.apply(r)?;
-        if kinds.folders_tags {
+        if let Some(tag_rows) = snap.tags {
             let mut p = Patch::default();
-            let r = items(c, ItemKind::Tag, &mut p, &mut told).await;
+            let r = items(c, ItemKind::Tag, tag_rows, &mut p, &mut told).await;
             p.apply(r)?;
         }
         let mut p = Patch::default();
-        let r = profiles(c, &rows, &mut p, &mut told).await;
+        let r = profiles(c, &snap.profiles, local_profs, &mut p, &mut told).await;
         p.apply(r)?;
         sessions().await?;
-        if kinds.folders_tags {
+        if let Some(folder_rows) = snap.folders {
             let mut p = Patch::default();
-            let r = folders(c, &mut p, &mut told).await;
+            let r = folders(c, folder_rows, &mut p, &mut told).await;
             p.apply(r)?;
         }
-        for kind in ITEM_KINDS.into_iter().filter(|k| *k != ItemKind::Tag && k.on(&kinds)) {
-            let mut p = Patch::default();
-            let r = items(c, kind, &mut p, &mut told).await;
-            p.apply(r)?;
+        for (kind, maybe_rows) in [
+            (ItemKind::Bookmark, snap.bookmarks),
+            (ItemKind::Automation, snap.automation),
+            (ItemKind::Extension, snap.extensions),
+        ] {
+            if let Some(item_rows) = maybe_rows {
+                let mut p = Patch::default();
+                let r = items(c, kind, item_rows, &mut p, &mut told).await;
+                p.apply(r)?;
+            }
         }
         {
             let mut p = Patch::default();
-            let r = launcher_prefs(c, &mut p, &mut told).await;
+            let r = launcher_prefs(c, snap.launcher_prefs, &mut p, &mut told).await;
             p.apply(r)?;
         }
         Ok::<(), Stop>(())
@@ -388,14 +458,31 @@ fn unreadable(id: &str, here: &BTreeMap<String, StoredProfile>) -> bool {
     !here.contains_key(id) && local::profile::exists(id)
 }
 
-/// Two or more synced profiles all gone, none of them through the trash: a
-/// missing data folder far more likely than a choice.
+/// Two or more synced profiles all gone (or even a single synced profile gone
+/// when a custom `data_root` folder is completely empty), none through the trash:
+/// a missing or unmounted data folder is far more likely than an intentional wipe.
 fn all_vanished(recs: &BTreeMap<String, Rec>, here: &BTreeMap<String, StoredProfile>) -> bool {
-    if recs.len() < 2 || recs.keys().any(|id| here.contains_key(id) || local::profile::exists(id)) {
+    if recs.is_empty() || recs.keys().any(|id| here.contains_key(id) || local::profile::exists(id)) {
         return false;
     }
     let trashed: BTreeSet<String> = local::trash::list().unwrap_or_default().into_iter().map(|e| e.id).collect();
-    !recs.keys().any(|id| trashed.contains(id))
+    if recs.keys().any(|id| trashed.contains(id)) {
+        return false;
+    }
+    if recs.len() >= 2 {
+        return true;
+    }
+    // Single-profile guard when a custom storage path is configured and both
+    // `profiles/` and `user-data/` are completely empty (e.g. unmounted drive).
+    let custom_root = crate::settings::load().ok().and_then(|s| s.data_root).is_some();
+    if !custom_root || !here.is_empty() {
+        return false;
+    }
+    let udd_empty = crate::store::user_data_root()
+        .ok()
+        .and_then(|d| std::fs::read_dir(d).ok())
+        .map_or(true, |mut rd| rd.next().is_none());
+    udd_empty
 }
 
 fn tags_of(kinds: &Kinds) -> Result<BTreeMap<String, Vec<String>>, Stop> {
@@ -526,7 +613,15 @@ fn has_data(id: &str) -> bool {
     crate::store::user_data_root().is_ok_and(|r| r.join(id).join("Default").exists())
 }
 
-async fn profiles(c: &TeamClient, rows: &[ProfileRow], p: &mut Patch, told: &mut Told) -> Result<(), Stop> {
+async fn profiles(
+    c: &TeamClient,
+    rows: &[ProfileRow],
+    here: BTreeMap<String, StoredProfile>,
+    p: &mut Patch,
+    told: &mut Told,
+) -> Result<(), Stop> {
+    use futures_util::stream::{self, StreamExt};
+
     let b = book::read();
     let mine = crate::team::device_id();
     // Who holds what, as the server says now.
@@ -542,9 +637,6 @@ async fn profiles(c: &TeamClient, rows: &[ProfileRow], p: &mut Patch, told: &mut
         p.add(move |b| b.held = held);
     }
     let server: BTreeMap<&str, &ProfileRow> = rows.iter().map(|r| (r.id.as_str(), r)).collect();
-    // Read after the rows: a mark goes up before its profile leaves.
-    let marks = stop_marks(c).await?;
-    let here = local_profiles()?;
     let mut tags = tags_of(&b.kinds)?;
     let none = BTreeMap::new();
     let recs = b.records.get("profile").unwrap_or(&none);
@@ -552,16 +644,113 @@ async fn profiles(c: &TeamClient, rows: &[ProfileRow], p: &mut Patch, told: &mut
         return Err(Stop::Local(VANISHED.into()));
     }
     let ids: BTreeSet<String> = here.keys().cloned().chain(server.keys().map(|s| s.to_string())).chain(recs.keys().cloned()).collect();
-    for id in &ids {
+
+    // Fetch stop marks lazily ONLY when at least one profile is new locally or
+    // absent on either side — saving 1 full HTTP round-trip on every idle sync.
+    let need_marks = ids.iter().any(|id| {
         let id = id.as_str();
-        if unreadable(id, &here) {
-            eprintln!("[sync] {id}: its file here did not read; left as it is");
+        let (r, s, l) = (recs.get(id), server.get(id), here.get(id));
+        (r.is_none() && s.is_none() && l.is_some() && b.syncs(id))
+            || (r.is_some() && s.is_none() && l.is_some())
+            || (r.is_some() && s.is_some() && l.is_none())
+    });
+    let marks = if need_marks { stop_marks(c).await? } else { BTreeSet::new() };
+
+    // Partition clean bulk pulls and clean new uploads to execute concurrently (4x faster on login/bulk sync).
+    let mut bulk_pulls: Vec<(String, bool)> = Vec::new(); // (id, mark_picked)
+    let mut bulk_puts: Vec<(String, Up, bool)> = Vec::new(); // (id, up, had_stop_mark)
+    let mut sequential: Vec<(String, Option<Up>)> = Vec::new();
+
+    for id in &ids {
+        let id_str = id.as_str();
+        if unreadable(id_str, &here) {
+            eprintln!("[sync] {id_str}: its file here did not read; left as it is");
             continue;
         }
-        let (r, s, l) = (recs.get(id), server.get(id).copied(), here.get(id));
+        let (r, s, l) = (recs.get(id_str), server.get(id_str).copied(), here.get(id_str));
+        let on = b.syncs(id_str);
+        let up = l.map(|l| up_of(l, tags.remove(id_str).unwrap_or_default()));
+        let local_changed = matches!((r, &up), (Some(r), Some(u)) if r.hash != u.hash);
+        let remote_changed = matches!((r, s), (Some(r), Some(s)) if r.rev != s.revision);
+        let busy = running_here(id_str);
+
+        match (r, s, up) {
+            (None, Some(_), None) => {
+                bulk_pulls.push((id.clone(), true));
+            }
+            (Some(_), Some(_), Some(_)) if on && !local_changed && remote_changed => {
+                bulk_pulls.push((id.clone(), false));
+            }
+            (None, None, Some(u)) if on => {
+                bulk_puts.push((id.clone(), u, marks.contains(&stop_mark(id_str))));
+            }
+            (_, _, maybe_up) => {
+                if !busy || maybe_up.is_some() {
+                    sequential.push((id.clone(), maybe_up));
+                } else {
+                    sequential.push((id.clone(), None));
+                }
+            }
+        }
+    }
+
+    // 1. Concurrent remote profile downloads (bounded to 4 in-flight requests).
+    if !bulk_pulls.is_empty() {
+        let kinds_ref = &b.kinds;
+        let pulled_res: Vec<Result<(String, bool, Option<(u64, String)>), Stop>> = stream::iter(bulk_pulls)
+            .map(|(id, mark_picked)| async move {
+                let got = pull_profile(c, &id, kinds_ref).await?;
+                Ok((id, mark_picked, got))
+            })
+            .buffer_unordered(4)
+            .collect()
+            .await;
+        for item in pulled_res {
+            let (id, mark_picked, got) = item?;
+            if let Some((rev, hash)) = got {
+                p.rec("profile", &id, Some(Rec::of(rev, hash)));
+                if mark_picked {
+                    p.add(move |b| {
+                        b.picked.insert(id);
+                    });
+                }
+                told.topics.insert("profiles");
+            }
+        }
+    }
+
+    // 2. Concurrent new local profile uploads (bounded to 4 in-flight requests).
+    if !bulk_puts.is_empty() {
+        let put_res: Vec<Result<(String, String, Option<u64>, bool), Stop>> = stream::iter(bulk_puts)
+            .map(|(id, u, had_mark)| async move {
+                let rev = skip(put_profile(c, &id, &u, 0).await, &id)?;
+                if rev.is_some() && had_mark {
+                    skip(unmark_stopped(c, &id).await, &id)?;
+                }
+                Ok((id, u.hash, rev, had_mark))
+            })
+            .buffer_unordered(4)
+            .collect()
+            .await;
+        for item in put_res {
+            let (id, hash, rev_opt, _) = item?;
+            if let Some(rev) = rev_opt {
+                p.rec("profile", &id, Some(Rec::of(rev, hash)));
+                if has_data(&id) && !b.sessions.contains_key(&id) {
+                    p.add(move |b| {
+                        b.sessions.insert(id, Sess { rev: 0, dirty: true });
+                    });
+                }
+            }
+        }
+    }
+
+    // 3. Remaining transitions (edits, conflicts, deletes, stop marks) processed deterministically.
+    for (id, up) in sequential {
+        let id = id.as_str();
+        let (r, s) = (recs.get(id), server.get(id).copied());
         let on = b.syncs(id);
         let marked = marks.contains(&stop_mark(id));
-        let up = l.map(|l| up_of(l, tags.remove(id).unwrap_or_default()));
         let local_changed = matches!((r, &up), (Some(r), Some(u)) if r.hash != u.hash);
         let remote_changed = matches!((r, s), (Some(r), Some(s)) if r.rev != s.revision);
         // Its browser runs on its data here: nothing is moved or deleted under it now.
@@ -570,32 +759,6 @@ async fn profiles(c: &TeamClient, rows: &[ProfileRow], p: &mut Patch, told: &mut
             (None, Some(_), Some(_)) if busy => eprintln!("[sync] {id}: open here; met after it closes"),
             (Some(_), None, Some(_)) if busy && on && !marked => {
                 eprintln!("[sync] {id}: open here; left for a sync after it closes");
-            }
-            (None, None, Some(u)) if on => {
-                if let Some(rev) = skip(put_profile(c, id, u, 0).await, id)? {
-                    p.rec("profile", id, Some(Rec::of(rev, u.hash.clone())));
-                    // Synced again: the other computers take it up again.
-                    if marked {
-                        skip(unmark_stopped(c, id).await, id)?;
-                    }
-                    // What its browser holds goes up too, though it is not opened.
-                    if has_data(id) && !b.sessions.contains_key(id) {
-                        let id = id.to_string();
-                        p.add(move |b| {
-                            b.sessions.insert(id, Sess { rev: 0, dirty: true });
-                        });
-                    }
-                }
-            }
-            (None, Some(_), None) => {
-                if let Some((rev, hash)) = pull_profile(c, id, &b.kinds).await? {
-                    p.rec("profile", id, Some(Rec::of(rev, hash)));
-                    let id = id.to_string();
-                    p.add(move |b| {
-                        b.picked.insert(id);
-                    });
-                    told.topics.insert("profiles");
-                }
             }
             // The same profile on both sides, met for the first time: one is kept,
             // or both, the browser data here going with this computer's version.
@@ -813,13 +976,20 @@ fn wanted_proxies(b: &Book, rows: &[ProfileRow], here: &BTreeMap<String, StoredP
     out
 }
 
-async fn proxies(c: &TeamClient, rows: &[ProfileRow], p: &mut Patch, told: &mut Told) -> Result<(), Stop> {
+async fn proxies(
+    c: &TeamClient,
+    rows: &[ProfileRow],
+    server_rows: &[ProxyRow],
+    local_profs: &BTreeMap<String, StoredProfile>,
+    p: &mut Patch,
+    told: &mut Told,
+) -> Result<(), Stop> {
     let b = book::read();
     let all = b.kinds.proxies == book::Proxies::All;
-    let wanted = wanted_proxies(&b, rows, &local_profiles()?);
+    let wanted = wanted_proxies(&b, rows, local_profs);
     let bound_there: BTreeSet<&str> = rows.iter().filter_map(|r| r.card.bound_proxy()).collect();
-    let server: BTreeMap<String, ProxyRow> =
-        c.get::<Vec<ProxyRow>>("/me/proxies").await?.into_iter().map(|r| (r.id.clone(), r)).collect();
+    let server: BTreeMap<String, &ProxyRow> =
+        server_rows.iter().map(|r| (r.id.clone(), r)).collect();
     let here: BTreeMap<String, ProxyEntry> =
         local::proxy::list().map_err(|e| unread("the proxies", e))?.into_iter().map(|e| (e.id.clone(), e)).collect();
     let none = BTreeMap::new();
@@ -904,10 +1074,15 @@ fn set_local_color(name: &str, color: &str) -> anyhow::Result<()> {
     local::folders::set_meta(name, super::super::folders::FolderMeta { color, icon })
 }
 
-async fn folders(c: &TeamClient, p: &mut Patch, told: &mut Told) -> Result<(), Stop> {
+async fn folders(
+    c: &TeamClient,
+    server_rows: Vec<FolderRow>,
+    p: &mut Patch,
+    told: &mut Told,
+) -> Result<(), Stop> {
     let b = book::read();
     let server: BTreeMap<String, FolderRow> =
-        c.get::<Vec<FolderRow>>("/me/folders").await?.into_iter().map(|f| (f.name.clone(), f)).collect();
+        server_rows.into_iter().map(|f| (f.name.clone(), f)).collect();
     let here = local_folders()?;
     let none = BTreeMap::new();
     let recs = b.records.get("folder").unwrap_or(&none);
@@ -1135,14 +1310,17 @@ fn pulled(kind: ItemKind, id: &str, row: &ItemRow) -> Rec {
     }
 }
 
-async fn items(c: &TeamClient, kind: ItemKind, p: &mut Patch, told: &mut Told) -> Result<(), Stop> {
+async fn items(
+    c: &TeamClient,
+    kind: ItemKind,
+    server_rows: Vec<ItemRow>,
+    p: &mut Patch,
+    told: &mut Told,
+) -> Result<(), Stop> {
     let key = kind.key();
-    if kind == ItemKind::Extension && !extension::settled().await {
-        return Ok(());
-    }
     let b = book::read();
     let server: BTreeMap<String, ItemRow> =
-        c.get::<Vec<ItemRow>>(&format!("/me/items/{key}")).await?.into_iter().map(|r| (r.id.clone(), r)).collect();
+        server_rows.into_iter().map(|r| (r.id.clone(), r)).collect();
     let here = kind.here()?;
     let none = BTreeMap::new();
     let recs = b.records.get(key).unwrap_or(&none);
@@ -1548,18 +1726,17 @@ fn apply_remote_prefs(prefs: &PortablePrefs, told: &mut Told) {
     );
 }
 
-async fn launcher_prefs(c: &TeamClient, p: &mut Patch, told: &mut Told) -> Result<(), Stop> {
+async fn launcher_prefs(
+    c: &TeamClient,
+    remote_row: Option<ItemRow>,
+    p: &mut Patch,
+    told: &mut Told,
+) -> Result<(), Stop> {
     let Some((here, has_local)) = read_local_prefs() else { return Ok(()) };
     let local_val = serde_json::to_value(&here).unwrap_or_default();
     let local_hash = digest(&local_val);
     let b = book::read();
     let rec = b.rec(PREFS_REC_KIND, PREFS_REC_ID);
-    let remote_row: Option<ItemRow> = match c.get::<ItemRow>(PREFS_PATH).await {
-        Ok(r) => Some(r),
-        Err(e) if e.status() == Some(404) => None,
-        Err(e) if fatal(&e) => return Err(e.into()),
-        Err(_) => return Ok(()),
-    };
 
     match (rec, remote_row) {
         (_, Some(row)) if rec.is_none_or(|r| r.rev != row.revision) => {
