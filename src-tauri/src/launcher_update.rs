@@ -40,6 +40,7 @@ pub fn current_build_time() -> u64 {
 #[serde(rename_all = "snake_case")]
 pub enum InstallKind {
     PortableExe,
+    ElevatedExe,
     WindowsInstaller,
     MacosApp,
     Manual,
@@ -49,6 +50,7 @@ impl InstallKind {
     pub fn as_str(self) -> &'static str {
         match self {
             InstallKind::PortableExe => "portable_exe",
+            InstallKind::ElevatedExe => "elevated_exe",
             InstallKind::WindowsInstaller => "windows_installer",
             InstallKind::MacosApp => "macos_app",
             InstallKind::Manual => "manual",
@@ -295,12 +297,20 @@ fn enclosing_macos_app(exe_path: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Pick the best release asset and installation strategy for the current host.
+/// Pick the best release asset and direct in-place patching strategy for the current host.
+///
+/// Direct in-place binary patching is ALWAYS preferred over launching a reinstall wizard:
+/// - Windows (writable dir — portable OR per-user installed): compressed patch `.zip` (3× smaller)
+///   or `LPBrower.exe` → atomic in-place swap + automatic relaunch.
+/// - Windows (protected dir like `Program Files`): compressed patch `.zip` or `LPBrower.exe`
+///   → silent elevated in-place swap (`ElevatedExe`) + automatic relaunch (no setup wizard!).
+/// - macOS (inside `.app` bundle): `.app.tar.gz` → atomic in-place `.app` swap (using admin
+///   privileges only when parent dir is not writable) + automatic relaunch.
 fn select_asset<'a>(
     assets: &'a [ReleaseAsset],
     os: &str,
     arch: &str,
-    prefer_installer: bool,
+    _prefer_installer: bool,
     target_writable: bool,
     allow_self_install: bool,
 ) -> (InstallKind, Option<&'a ReleaseAsset>) {
@@ -311,8 +321,12 @@ fn select_asset<'a>(
     if !allow_self_install {
         // Still pick a sensible asset for display/size info, but mark Manual.
         let picked = match os {
-            "windows" => find_ci(&|n| n == "lpbrower.exe" || n.contains("setup") && n.ends_with(".exe")),
-            "macos" => find_ci(&|n| n.ends_with(".dmg") || n.ends_with(".app.tar.gz")),
+            "windows" => find_ci(&|n| {
+                (n.contains("patch") && n.ends_with(".zip"))
+                    || n == "lpbrower.exe"
+                    || (n.contains("setup") && n.ends_with(".exe"))
+            }),
+            "macos" => find_ci(&|n| n.ends_with(".app.tar.gz") || n.ends_with(".dmg")),
             _ => None,
         };
         return (InstallKind::Manual, picked);
@@ -320,22 +334,22 @@ fn select_asset<'a>(
 
     match os {
         "windows" => {
+            let patch_zip = find_ci(&|n| {
+                n.ends_with(".zip") && n.contains("patch") && (n.contains("win") || n.contains("x64"))
+            })
+            .or_else(|| find_ci(&|n| n.ends_with(".zip") && n.contains("patch")));
+            let portable = find_ci(&|n| n == "lpbrower.exe" || (n.contains("portable") && n.ends_with(".exe")));
             let setup_exe = find_ci(&|n| n.ends_with(".exe") && n.contains("setup"));
             let msi = find_ci(&|n| n.ends_with(".msi"));
-            let portable = find_ci(&|n| n == "lpbrower.exe" || (n.contains("portable") && n.ends_with(".exe")));
 
-            if prefer_installer || !target_writable {
-                if let Some(a) = setup_exe.or(msi) {
-                    return (InstallKind::WindowsInstaller, Some(a));
-                }
-                if let Some(a) = portable {
-                    return (InstallKind::Manual, Some(a));
-                }
-                return (InstallKind::Manual, None);
-            }
-
-            if let Some(a) = portable {
-                return (InstallKind::PortableExe, Some(a));
+            // Prefer direct compressed patch zip (~23 MB) -> raw LPBrower.exe (73 MB) -> silent installer fallback.
+            if let Some(a) = patch_zip.or(portable) {
+                let kind = if target_writable {
+                    InstallKind::PortableExe
+                } else {
+                    InstallKind::ElevatedExe
+                };
+                return (kind, Some(a));
             }
             if let Some(a) = setup_exe.or(msi) {
                 return (InstallKind::WindowsInstaller, Some(a));
@@ -349,12 +363,10 @@ fn select_asset<'a>(
             let dmg = find_ci(&|n| n.ends_with(".dmg") && (n.contains(arch_tag) || n.contains("universal")))
                 .or_else(|| find_ci(&|n| n.ends_with(".dmg")));
 
-            if target_writable {
-                if let Some(a) = app_tar {
-                    return (InstallKind::MacosApp, Some(a));
-                }
+            if let Some(a) = app_tar {
+                return (InstallKind::MacosApp, Some(a));
             }
-            (InstallKind::Manual, dmg.or(app_tar))
+            (InstallKind::Manual, dmg)
         }
         _ => (InstallKind::Manual, None),
     }
@@ -504,6 +516,7 @@ async fn fetch_via_github_redirect(
     }
     let base = format!("https://github.com/{RELEASE_REPO}/releases/download/{tag}");
     let known = [
+        "LPBrower_Patch_Windows_x64.zip",
         "LPBrower.exe",
         "LPBrower_Setup_x64.exe",
         "LPBrower_Setup_x64.msi",
@@ -767,8 +780,12 @@ fn verify_file_integrity(path: &Path, kind: InstallKind, expected_sha256: Option
         .unwrap_or("")
         .to_ascii_lowercase();
     match kind {
-        InstallKind::PortableExe => {
-            if &head[..2] != b"MZ" {
+        InstallKind::PortableExe | InstallKind::ElevatedExe => {
+            if ext == "zip" {
+                if &head[..4] != b"PK\x03\x04" {
+                    return Err("Downloaded patch archive is not a valid ZIP file".into());
+                }
+            } else if &head[..2] != b"MZ" {
                 return Err("Downloaded executable is not a valid Windows binary".into());
             }
         }
@@ -976,22 +993,81 @@ pub async fn launcher_update_download(app: AppHandle) -> Result<String, String> 
     Ok(found.offer.patch_id)
 }
 
-/// Swap a portable Windows executable cleanly even when `downloaded_exe` is on
+/// If `downloaded` is a compressed `.zip` patch archive, extract the `.exe` inside it
+/// beside the archive and verify its PE (`MZ`) header; otherwise return `downloaded` as-is.
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+fn materialize_windows_patch_exe(downloaded: &Path) -> Result<PathBuf, String> {
+    let ext = downloaded
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ext != "zip" {
+        return Ok(downloaded.to_path_buf());
+    }
+
+    let file = fs::File::open(downloaded)
+        .map_err(|e| format!("Could not open patch archive: {e}"))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|e| format!("Invalid patch ZIP archive: {e}"))?;
+
+    let mut exe_idx = None;
+    for i in 0..archive.len() {
+        let entry = archive
+            .by_index(i)
+            .map_err(|e| format!("Could not inspect patch ZIP entry: {e}"))?;
+        if !entry.is_dir() && entry.name().to_ascii_lowercase().ends_with(".exe") {
+            exe_idx = Some(i);
+            break;
+        }
+    }
+    let idx = exe_idx.ok_or("Patch archive does not contain an executable")?;
+    let mut entry = archive
+        .by_index(idx)
+        .map_err(|e| format!("Could not read executable from patch archive: {e}"))?;
+
+    let out_path = downloaded
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("LPBrower-patched.exe");
+    let _ = fs::remove_file(&out_path);
+    {
+        let mut out_file = fs::File::create(&out_path)
+            .map_err(|e| format!("Could not extract patched binary: {e}"))?;
+        std::io::copy(&mut entry, &mut out_file)
+            .map_err(|e| format!("Failed extracting patched binary: {e}"))?;
+        let _ = out_file.sync_all();
+    }
+
+    let mut head = [0u8; 2];
+    fs::File::open(&out_path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .map_err(|e| format!("Could not verify extracted executable: {e}"))?;
+    if &head != b"MZ" {
+        let _ = fs::remove_file(&out_path);
+        return Err("Extracted patch file is not a valid Windows executable".into());
+    }
+    Ok(out_path)
+}
+
+/// Swap a Windows executable cleanly even when `downloaded_exe` is on
 /// a different drive letter (e.g. `C:\Users\...\updates` -> `G:\...\LPBrower.exe`).
 ///
-/// 1. Copy `downloaded_exe` -> `<target_dir>/<exe>.new` (proves writability + space first)
-/// 2. Rename running `<current_exe>` -> `<current_exe>.old` (same-volume atomic rename)
-/// 3. Rename `<exe>.new` -> `<current_exe>` (same-volume atomic rename; rolls back on error)
+/// 1. Extract `.exe` if `downloaded` is a compressed `.zip` patch
+/// 2. Copy patched `.exe` -> `<target_dir>/<exe>.new` (proves writability + space first)
+/// 3. Rename running `<current_exe>` -> `<current_exe>.old` (same-volume atomic rename)
+/// 4. Rename `<exe>.new` -> `<current_exe>` (same-volume atomic rename; rolls back on error)
 #[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
-fn swap_portable_exe(current_exe: &Path, downloaded_exe: &Path) -> Result<PathBuf, String> {
-    let expected_len = fs::metadata(downloaded_exe)
+fn swap_portable_exe(current_exe: &Path, downloaded: &Path) -> Result<PathBuf, String> {
+    let downloaded_exe = materialize_windows_patch_exe(downloaded)?;
+    let expected_len = fs::metadata(&downloaded_exe)
         .map_err(|e| format!("Downloaded binary missing: {e}"))?
         .len();
     let staged_same_vol = current_exe.with_extension("exe.new");
     let backup_exe = current_exe.with_extension("exe.old");
 
     let _ = fs::remove_file(&staged_same_vol);
-    let copied = fs::copy(downloaded_exe, &staged_same_vol)
+    let copied = fs::copy(&downloaded_exe, &staged_same_vol)
         .map_err(|e| format!("Could not stage new executable beside LPBrower: {e}"))?;
     if copied != expected_len {
         let _ = fs::remove_file(&staged_same_vol);
@@ -1016,6 +1092,59 @@ fn swap_portable_exe(current_exe: &Path, downloaded_exe: &Path) -> Result<PathBu
     }
 
     Ok(backup_exe)
+}
+
+/// Apply an in-place patch into a protected Windows directory (e.g. `Program Files`)
+/// with a single UAC prompt and ZERO reinstall wizard, then relaunch automatically.
+#[cfg(target_os = "windows")]
+fn spawn_elevated_windows_swap(current_exe: &Path, downloaded: &Path) -> Result<(), String> {
+    let patched_exe = materialize_windows_patch_exe(downloaded)?;
+    let stage_dir = patched_exe
+        .parent()
+        .ok_or("Could not resolve update staging directory")?;
+    let script_path = stage_dir.join("apply-patch.ps1");
+
+    let esc_ps = |p: &Path| p.to_string_lossy().replace('\'', "''");
+    let pid = std::process::id();
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'\r\n\
+         $pidWait = {pid}\r\n\
+         $src = '{src}'\r\n\
+         $dst = '{dst}'\r\n\
+         $bak = '{bak}'\r\n\
+         for ($i = 0; $i -lt 60; $i++) {{\r\n\
+           if (-not (Get-Process -Id $pidWait -ErrorAction SilentlyContinue)) {{ break }}\r\n\
+           Start-Sleep -Milliseconds 250\r\n\
+         }}\r\n\
+         if (Test-Path -LiteralPath $bak) {{ Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue }}\r\n\
+         Move-Item -LiteralPath $dst -Destination $bak -Force\r\n\
+         try {{\r\n\
+           Copy-Item -LiteralPath $src -Destination $dst -Force\r\n\
+         }} catch {{\r\n\
+           Move-Item -LiteralPath $bak -Destination $dst -Force -ErrorAction SilentlyContinue\r\n\
+           throw\r\n\
+         }}\r\n\
+         Start-Process -FilePath $dst\r\n",
+        pid = pid,
+        src = esc_ps(&patched_exe),
+        dst = esc_ps(current_exe),
+        bak = esc_ps(&current_exe.with_extension("exe.old")),
+    );
+    fs::write(&script_path, script)
+        .map_err(|e| format!("Could not write elevated patch helper: {e}"))?;
+
+    let launcher_cmd = format!(
+        "Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','{}')",
+        esc_ps(&script_path)
+    );
+    let status = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &launcher_cmd])
+        .status()
+        .map_err(|e| format!("Could not launch elevated patch updater: {e}"))?;
+    if !status.success() {
+        return Err("UAC elevation was cancelled or failed".into());
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -1057,29 +1186,53 @@ fn apply_macos_app_bundle(current_exe: &Path, archive_path: &Path) -> Result<Pat
 
     let staged_app = parent.join(".LPBrower-update.app");
     let backup_app = current_app.with_extension("app.old");
-    let _ = fs::remove_dir_all(&staged_app);
-    let _ = fs::remove_dir_all(&backup_app);
 
-    // Move or copy into the same volume as /Applications.
-    if fs::rename(&extracted_app, &staged_app).is_err() {
-        let cp = std::process::Command::new("ditto")
-            .arg(&extracted_app)
-            .arg(&staged_app)
-            .status()
-            .map_err(|e| format!("Could not copy new .app bundle: {e}"))?;
-        if !cp.success() {
-            return Err("Could not copy new .app bundle into Applications".into());
+    if dir_is_writable(parent) {
+        let _ = fs::remove_dir_all(&staged_app);
+        let _ = fs::remove_dir_all(&backup_app);
+
+        // Move or copy into the same volume as /Applications.
+        if fs::rename(&extracted_app, &staged_app).is_err() {
+            let cp = std::process::Command::new("ditto")
+                .arg(&extracted_app)
+                .arg(&staged_app)
+                .status()
+                .map_err(|e| format!("Could not copy new .app bundle: {e}"))?;
+            if !cp.success() {
+                return Err("Could not copy new .app bundle into Applications".into());
+            }
         }
-    }
 
-    if let Err(e) = fs::rename(&current_app, &backup_app) {
-        let _ = fs::remove_dir_all(&staged_app);
-        return Err(format!("Could not move current .app bundle aside: {e}"));
-    }
-    if let Err(e) = fs::rename(&staged_app, &current_app) {
-        let _ = fs::rename(&backup_app, &current_app);
-        let _ = fs::remove_dir_all(&staged_app);
-        return Err(format!("Could not activate new .app bundle: {e}"));
+        if let Err(e) = fs::rename(&current_app, &backup_app) {
+            let _ = fs::remove_dir_all(&staged_app);
+            return Err(format!("Could not move current .app bundle aside: {e}"));
+        }
+        if let Err(e) = fs::rename(&staged_app, &current_app) {
+            let _ = fs::rename(&backup_app, &current_app);
+            let _ = fs::remove_dir_all(&staged_app);
+            return Err(format!("Could not activate new .app bundle: {e}"));
+        }
+    } else {
+        // Protected /Applications folder: perform atomic in-place swap via macOS admin auth dialog.
+        let esc_sh = |p: &Path| format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"));
+        let shell_cmd = format!(
+            "rm -rf {staged} {bak} && ditto {src} {staged} && mv {cur} {bak} && (mv {staged} {cur} || (mv {bak} {cur}; exit 1)) && xattr -cr {cur}",
+            src = esc_sh(&extracted_app),
+            staged = esc_sh(&staged_app),
+            cur = esc_sh(&current_app),
+            bak = esc_sh(&backup_app),
+        );
+        let osa = format!(
+            "do shell script \"{}\" with administrator privileges",
+            shell_cmd.replace('\\', "\\\\").replace('"', "\\\"")
+        );
+        let st = std::process::Command::new("osascript")
+            .args(["-e", &osa])
+            .status()
+            .map_err(|e| format!("Could not invoke macOS admin authorization: {e}"))?;
+        if !st.success() {
+            return Err("macOS administrator authorization was cancelled or failed".into());
+        }
     }
     let _ = fs::remove_dir_all(&extract_dir);
     Ok(current_app)
@@ -1131,6 +1284,25 @@ pub async fn launcher_update_apply(app: AppHandle) -> Result<(), String> {
                 Err("Portable .exe update is only supported on Windows".into())
             }
         }
+        InstallKind::ElevatedExe => {
+            #[cfg(target_os = "windows")]
+            {
+                let current_exe = std::env::current_exe()
+                    .map_err(|e| format!("Could not locate current executable: {e}"))?;
+                let target = current_exe.clone();
+                let source = dl.path.clone();
+                tokio::task::spawn_blocking(move || spawn_elevated_windows_swap(&target, &source))
+                    .await
+                    .map_err(|e| format!("Elevated patch task failed: {e}"))??;
+                app.exit(0);
+                Ok(())
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = app;
+                Err("Elevated .exe patch is only supported on Windows".into())
+            }
+        }
         InstallKind::WindowsInstaller => {
             #[cfg(target_os = "windows")]
             {
@@ -1148,9 +1320,11 @@ pub async fn launcher_update_apply(app: AppHandle) -> Result<(), String> {
                         .spawn()
                         .map_err(|e| format!("Could not start MSI installer: {e}"))?;
                 } else {
+                    // Silent NSIS patch mode (/S) — no reinstall wizard.
                     std::process::Command::new(&dl.path)
+                        .arg("/S")
                         .spawn()
-                        .map_err(|e| format!("Could not start Setup installer: {e}"))?;
+                        .map_err(|e| format!("Could not start silent Setup patch: {e}"))?;
                 }
                 app.exit(0);
                 Ok(())
@@ -1198,38 +1372,45 @@ mod tests {
     fn sample_assets() -> Vec<ReleaseAsset> {
         vec![
             ReleaseAsset {
+                name: "LPBrower_Patch_Windows_x64.zip".into(),
+                download_url: "https://example.invalid/LPBrower_Patch_Windows_x64.zip".into(),
+                api_url: None,
+                size: 22_000_000,
+                digest_sha256: None,
+            },
+            ReleaseAsset {
                 name: "LPBrower.exe".into(),
                 download_url: "https://example.invalid/LPBrower.exe".into(),
                 api_url: None,
-                size: 45_000_000,
+                size: 73_000_000,
                 digest_sha256: None,
             },
             ReleaseAsset {
                 name: "LPBrower_Setup_x64.exe".into(),
                 download_url: "https://example.invalid/LPBrower_Setup_x64.exe".into(),
                 api_url: None,
-                size: 16_000_000,
+                size: 19_000_000,
                 digest_sha256: None,
             },
             ReleaseAsset {
                 name: "LPBrower_Setup_x64.msi".into(),
                 download_url: "https://example.invalid/LPBrower_Setup_x64.msi".into(),
                 api_url: None,
-                size: 20_000_000,
+                size: 26_000_000,
                 digest_sha256: None,
             },
             ReleaseAsset {
                 name: "LPBrower_Setup_macOS_arm64.dmg".into(),
                 download_url: "https://example.invalid/LPBrower_Setup_macOS_arm64.dmg".into(),
                 api_url: None,
-                size: 24_000_000,
+                size: 33_000_000,
                 digest_sha256: None,
             },
             ReleaseAsset {
                 name: "LPBrower_Launcher_macOS_arm64.app.tar.gz".into(),
                 download_url: "https://example.invalid/LPBrower_Launcher_macOS_arm64.app.tar.gz".into(),
                 api_url: None,
-                size: 25_000_000,
+                size: 29_000_000,
                 digest_sha256: None,
             },
         ]
@@ -1245,26 +1426,60 @@ mod tests {
     }
 
     #[test]
-    fn asset_selection_matches_portable_vs_installed_and_macos() {
+    fn asset_selection_prefers_direct_in_place_patch_without_reinstall() {
         let assets = sample_assets();
+        // Writable portable or per-user installed Windows -> compressed direct patch zip
         let (k, a) = select_asset(&assets, "windows", "x86_64", false, true, true);
         assert_eq!(k, InstallKind::PortableExe);
-        assert_eq!(a.unwrap().name, "LPBrower.exe");
+        assert_eq!(a.unwrap().name, "LPBrower_Patch_Windows_x64.zip");
 
+        let (k, a) = select_asset(&assets, "windows", "x86_64", true, true, true);
+        assert_eq!(k, InstallKind::PortableExe);
+        assert_eq!(a.unwrap().name, "LPBrower_Patch_Windows_x64.zip");
+
+        // Protected Program Files Windows -> silent elevated in-place patch (no setup wizard)
         let (k, a) = select_asset(&assets, "windows", "x86_64", true, false, true);
-        assert_eq!(k, InstallKind::WindowsInstaller);
-        assert_eq!(a.unwrap().name, "LPBrower_Setup_x64.exe");
+        assert_eq!(k, InstallKind::ElevatedExe);
+        assert_eq!(a.unwrap().name, "LPBrower_Patch_Windows_x64.zip");
 
+        // macOS writable or protected /Applications -> in-place .app.tar.gz swap
         let (k, a) = select_asset(&assets, "macos", "aarch64", false, true, true);
         assert_eq!(k, InstallKind::MacosApp);
         assert_eq!(a.unwrap().name, "LPBrower_Launcher_macOS_arm64.app.tar.gz");
 
         let (k, a) = select_asset(&assets, "macos", "aarch64", false, false, true);
-        assert_eq!(k, InstallKind::Manual);
-        assert_eq!(a.unwrap().name, "LPBrower_Setup_macOS_arm64.dmg");
+        assert_eq!(k, InstallKind::MacosApp);
+        assert_eq!(a.unwrap().name, "LPBrower_Launcher_macOS_arm64.app.tar.gz");
 
+        // Debug builds remain Manual
         let (k, _) = select_asset(&assets, "windows", "x86_64", false, true, false);
         assert_eq!(k, InstallKind::Manual);
+    }
+
+    #[test]
+    fn zip_patch_extracts_and_swaps_atomically() {
+        use std::io::Write;
+        let tmp = std::env::temp_dir().join(format!("lpb-zip-patch-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let cur = tmp.join("LPBrower.exe");
+        let zip_path = tmp.join("LPBrower_Patch_Windows_x64.zip");
+        fs::write(&cur, b"MZ-old-binary").unwrap();
+        {
+            let f = fs::File::create(&zip_path).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zw.start_file("LPBrower.exe", opts).unwrap();
+            zw.write_all(b"MZ-new-compressed-patch").unwrap();
+            zw.finish().unwrap();
+        }
+
+        let backup = swap_portable_exe(&cur, &zip_path).unwrap();
+        assert_eq!(fs::read(&cur).unwrap(), b"MZ-new-compressed-patch");
+        assert_eq!(fs::read(&backup).unwrap(), b"MZ-old-binary");
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]

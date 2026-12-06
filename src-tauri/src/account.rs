@@ -963,7 +963,20 @@ mod tests {
                 "account login must NOT auto-join or pollute Team list"
             );
 
-            let created = admin_user_create("Alice", Some("alice"), None, "alicePass123", None, None, None)
+            let created = admin_user_create(
+                "Alice",
+                Some("alice"),
+                None,
+                "alicePass123",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
                 .await
                 .unwrap();
             assert_eq!(created.username.as_deref(), Some("alice"));

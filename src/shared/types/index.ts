@@ -139,7 +139,7 @@ export type LauncherOffer = {
   current: string;
   version: string;
   installable: boolean;
-  install_kind: "portable_exe" | "windows_installer" | "macos_app" | "manual";
+  install_kind: "portable_exe" | "elevated_exe" | "windows_installer" | "macos_app" | "manual";
   asset_name: string | null;
   asset_size: number | null;
   release_notes: string | null;
