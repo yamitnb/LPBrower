@@ -42,6 +42,11 @@ export const accountAdminCreateUser = (
     expiresAt: input.expiresAt ?? null,
     maxProfiles: input.maxProfiles ?? null,
     note: input.note ?? null,
+    planTier: input.planTier ?? null,
+    rules: input.rules ?? null,
+    phone: input.phone ?? null,
+    company: input.company ?? null,
+    maxDevices: input.maxDevices ?? null,
   });
 
 export const accountAdminUpdateUser = (
@@ -59,6 +64,11 @@ export const accountAdminUpdateUser = (
     maxProfiles: patch.maxProfiles !== undefined ? patch.maxProfiles : null,
     note: patch.note !== undefined ? patch.note : null,
     revokeSessions: patch.revokeSessions ?? false,
+    planTier: patch.planTier ?? null,
+    rules: patch.rules ?? null,
+    phone: patch.phone !== undefined ? patch.phone : null,
+    company: patch.company !== undefined ? patch.company : null,
+    maxDevices: patch.maxDevices !== undefined ? patch.maxDevices : null,
   });
 
 export const accountAdminSetUserActive = (

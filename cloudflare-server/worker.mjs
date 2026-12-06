@@ -550,12 +550,18 @@ async function handleLogin(request, env, meta) {
       email: meta.get("admin_email") || null,
       name: "Admin",
       admin: true,
+      plan_tier: "admin",
+      rules: defaultRulesForPlan("lifetime"),
+      phone: "",
+      company: "",
       expires_at: null,
+      started_at: null,
       max_profiles: 0,
+      max_devices: 0,
     };
   } else {
     const user = await env.DB.prepare(
-      "SELECT id, name, username, email, password_hash, active, expires_at, max_profiles, epoch " +
+      "SELECT id, name, username, email, phone, company, plan_tier, rules_json, password_hash, active, expires_at, started_at, created_at, max_profiles, max_devices, epoch " +
         "FROM users WHERE username_norm = ? OR email_norm = ? LIMIT 1"
     )
       .bind(identNorm, identNorm)
@@ -572,14 +578,21 @@ async function handleLogin(request, env, meta) {
       return errorResponse(403, "account_expired", "this account license has expired");
     }
     epoch = user.epoch;
+    const planTier = normalizePlanTier(user.plan_tier, user.expires_at);
     account = {
       id: user.id,
       username: user.username,
       email: user.email || null,
+      phone: user.phone || "",
+      company: user.company || "",
       name: user.name,
       admin: false,
+      plan_tier: planTier,
+      rules: parseRules(user.rules_json, planTier),
       expires_at: user.expires_at ?? null,
+      started_at: user.started_at ?? user.created_at ?? null,
       max_profiles: Number(user.max_profiles || 0),
+      max_devices: Number(user.max_devices || 0),
     };
     await env.DB.prepare("UPDATE users SET last_seen_at = ? WHERE id = ?")
       .bind(now, user.id)
@@ -2572,7 +2585,7 @@ export default {
             background_color: "#0b1120",
             theme_color: "#0284c7",
             lang: "vi",
-            icons: [{ src: "/favicon.png", sizes: "64x64", type: "image/png" }],
+            icons: [{ src: "/favicon.png?v=2", sizes: "128x128", type: "image/png" }],
           }),
           {
             status: 200,

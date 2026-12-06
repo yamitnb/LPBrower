@@ -2481,6 +2481,7 @@ async fn account_admin_users_list() -> Result<Vec<account::ManagedUser>, String>
     account::admin_users_list().await
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 async fn account_admin_user_create(
     name: String,
@@ -2490,6 +2491,11 @@ async fn account_admin_user_create(
     expires_at: Option<u64>,
     max_profiles: Option<u64>,
     note: Option<String>,
+    plan_tier: Option<String>,
+    rules: Option<account::AccountRules>,
+    phone: Option<String>,
+    company: Option<String>,
+    max_devices: Option<u64>,
 ) -> Result<account::ManagedUser, String> {
     account::admin_user_create(
         &name,
@@ -2499,6 +2505,11 @@ async fn account_admin_user_create(
         expires_at,
         max_profiles,
         note.as_deref(),
+        plan_tier.as_deref(),
+        rules,
+        phone.as_deref(),
+        company.as_deref(),
+        max_devices,
     )
     .await
 }
@@ -2516,6 +2527,11 @@ async fn account_admin_user_update(
     max_profiles: Option<u64>,
     note: Option<String>,
     revoke_sessions: Option<bool>,
+    plan_tier: Option<String>,
+    rules: Option<account::AccountRules>,
+    phone: Option<String>,
+    company: Option<String>,
+    max_devices: Option<u64>,
 ) -> Result<account::ManagedUser, String> {
     account::admin_user_update(
         &user_id,
@@ -2528,6 +2544,11 @@ async fn account_admin_user_update(
         max_profiles,
         note.as_deref(),
         revoke_sessions.unwrap_or(false),
+        plan_tier.as_deref(),
+        rules,
+        phone.as_deref(),
+        company.as_deref(),
+        max_devices,
     )
     .await
 }

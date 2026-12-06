@@ -103,6 +103,11 @@ import {
   CloudAlertIcon,
   SecurityCheckIcon,
   Shield01Icon,
+  CrownIcon as HugeCrownIcon,
+  Infinity01Icon,
+  FireIcon as HugeFireIcon,
+  Calendar03Icon,
+  CallIcon,
 } from "@hugeicons/core-free-icons";
 import type { ComponentProps } from "react";
 
@@ -251,6 +256,15 @@ export const SpinnerIcon = make(Loading03Icon, "spinner");
 /** Built-in Ad Blocker status icons (shield with check = ON, plain shield = OFF). */
 export const AdBlockOnIcon = make(SecurityCheckIcon, "adblock-on");
 export const AdBlockOffIcon = make(Shield01Icon, "adblock-off");
+
+/* ── Account role, license plan & rule icons (100% synced with Web Portal) ── */
+export const CrownIcon = make(HugeCrownIcon, "crown");
+export const InfinityIcon = make(Infinity01Icon, "infinity");
+export const FireIcon = make(HugeFireIcon, "fire");
+export const CalendarIcon = make(Calendar03Icon, "calendar");
+export const PhoneIcon = make(CallIcon, "phone");
+export const RocketIcon = make(Rocket01Icon, "rocket");
+export const BriefcaseIcon = make(Briefcase01Icon, "briefcase");
 
 export function ShardLogo({ size = 24, className }: { size?: number; className?: string }) {
   return (

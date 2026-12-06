@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSP
 import { Badge, CopyButton, CountRoll, IconButton, NavItem, Popover, Tooltip, cn, useContextMenu, useRovingFocus, type MenuItem } from "@proxyshard/shardx-ui-kit";
 import lpbrowserAppIcon from "../../shared/assets/lpbrowser-app-icon.png";
 import {
+  CrownIcon,
   FolderAddIconApp,
   FOLDER_ICON_GLYPHS,
   IdCardIcon,
@@ -59,7 +60,14 @@ import { ViewIcon } from "../../shared/ui/ViewIcon";
 import type { ProfileMeta } from "../../entities/profile";
 import { PERSONAL, activeTeam, adminRefusal, useInTeam, useRightsChange, useSpace, type Space, type TeamLink } from "../../entities/space";
 import { teamError } from "../../entities/team";
-import { accountError, useAccount } from "../../entities/account";
+import {
+  AccountAdminPill,
+  AccountPlanBadge,
+  accountError,
+  getPlanMeta,
+  getSidebarAccountNavClass,
+  useAccount,
+} from "../../entities/account";
 import { syncError, useSync } from "../../entities/sync";
 import { ChangePasswordDialog } from "../AccountGate";
 import { useDialogLife } from "../../shared/lib/useDialogLife";
@@ -966,28 +974,52 @@ function AccountItem({ compact }: { compact: boolean }) {
   ];
 
   const label = session.display_name || session.username;
+  const navRoleClass = getSidebarAccountNavClass(session);
+  const planMeta = getPlanMeta(session.plan_tier, session.expires_at);
   const syncIcon = syncBusy
-    ? <SpinnerIcon className="size-3.5 animate-spin text-primary-text" />
-    : syncProblem
-      ? <SyncOffIcon className="size-3.5 text-warning-base" />
-      : <SyncedIcon className="size-3.5 text-success-base" />;
+    ? <SpinnerIcon className="size-[14px] animate-spin text-primary-text" />
+    : session.admin
+      ? <CrownIcon className="size-[15px]" />
+      : syncProblem
+        ? <SyncOffIcon className="size-[14px] text-warning-base" />
+        : <SyncedIcon className="size-[14px] text-success-base" />;
+  const menuHeading = session.admin
+    ? `@${session.username} — Admin`
+    : `@${session.username} — ${planMeta.label}`;
 
   return (
     <>
       <NavItem
         size="small"
         data-nav="account"
+        className={navRoleClass}
         icon={compact
-          ? <span data-initials aria-hidden="true" className="text-micro text-text-sub-600">{initialsOf(label)}</span>
+          ? (
+            <span
+              data-initials
+              aria-hidden="true"
+              className={cn(
+                "text-micro font-bold",
+                session.admin ? "acct-name-admin-text" : "text-text-sub-600",
+              )}
+            >
+              {initialsOf(label)}
+            </span>
+          )
           : syncIcon}
         label={label}
         badge={session.admin
-          ? <Badge color="information" size="small">{t("account.adminBadge")}</Badge>
-          : <UnfoldMoreIcon aria-hidden="true" className="size-3.5 text-icon-soft-400" />}
+          ? <AccountAdminPill label={t("account.adminBadge")} />
+          : (
+            <span className="inline-flex items-center gap-1">
+              <AccountPlanBadge compact planTier={session.plan_tier} expiresAt={session.expires_at} />
+              <UnfoldMoreIcon aria-hidden="true" className="size-[14px] text-icon-soft-400" />
+            </span>
+          )}
         collapsed={compact}
         aria-haspopup="menu"
         aria-description={t("account.menuSwitchHint")}
-        onClick={(e) => menu.openFrom(e.currentTarget, items, { heading: `@${session.username}` })}
+        onClick={(e) => menu.openFrom(e.currentTarget, items, { heading: menuHeading })}
       />
       {menu.node}
       {pwdLife.mounted && (

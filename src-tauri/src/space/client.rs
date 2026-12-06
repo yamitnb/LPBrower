@@ -68,9 +68,21 @@ pub struct LoginAccount {
     pub name: String,
     pub admin: bool,
     #[serde(default)]
+    pub plan_tier: Option<String>,
+    #[serde(default)]
+    pub rules: Option<crate::account::AccountRules>,
+    #[serde(default)]
+    pub phone: String,
+    #[serde(default)]
+    pub company: String,
+    #[serde(default)]
     pub expires_at: Option<u64>,
     #[serde(default)]
+    pub started_at: Option<u64>,
+    #[serde(default)]
     pub max_profiles: u64,
+    #[serde(default)]
+    pub max_devices: u64,
 }
 
 #[derive(Debug, Clone, Deserialize)]

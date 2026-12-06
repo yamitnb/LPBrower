@@ -1,10 +1,13 @@
 export { DEFAULT_CLOUD_SERVER } from "./model/types";
 export type {
+  AccountRuleKey,
+  AccountRules,
   AccountSession,
   AccountState,
   AdminSelfAccount,
   CreateManagedUserInput,
   ManagedUser,
+  PlanTier,
   UpdateManagedUserPatch,
 } from "./model/types";
 export {
@@ -39,3 +42,30 @@ export {
   type CreateDurationPreset,
   type RenewDurationPreset,
 } from "./lib/license";
+export {
+  PLAN_META,
+  PLAN_ORDER,
+  RULE_DEFS,
+  countEnabledRules,
+  getAccountRoleClass,
+  getDurationTier,
+  getPlanMeta,
+  getSidebarAccountNavClass,
+  resolveAccountRules,
+  type DurationTierInfo,
+  type DurationTierKey,
+  type PlanMeta,
+  type RuleMeta,
+  type SemanticTone,
+} from "./lib/roles";
+export {
+  AccountAdminPill,
+  AccountDurationBadge,
+  AccountPlanBadge,
+  AccountPlanPicker,
+  AccountRulePills,
+  AccountRuleToggles,
+  AccountStyledName,
+  PlanTierIcon,
+  RuleKeyIcon,
+} from "./ui/AccountRoleBadges";

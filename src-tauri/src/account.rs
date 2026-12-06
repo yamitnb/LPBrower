@@ -33,6 +33,39 @@ pub fn canonical_server_url(raw: &str) -> String {
     trimmed.to_string()
 }
 
+fn default_rule_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AccountRules {
+    #[serde(default = "default_rule_true")]
+    pub cloud_sync: bool,
+    #[serde(default = "default_rule_true")]
+    pub proxy_socks5: bool,
+    #[serde(default = "default_rule_true")]
+    pub automation: bool,
+    #[serde(default = "default_rule_true")]
+    pub extensions: bool,
+    #[serde(default = "default_rule_true")]
+    pub api_access: bool,
+    #[serde(default = "default_rule_true")]
+    pub export_cookies: bool,
+}
+
+impl Default for AccountRules {
+    fn default() -> Self {
+        Self {
+            cloud_sync: true,
+            proxy_socks5: true,
+            automation: true,
+            extensions: true,
+            api_access: true,
+            export_cookies: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ManagedUser {
     pub id: String,
@@ -41,11 +74,23 @@ pub struct ManagedUser {
     pub username: Option<String>,
     #[serde(default)]
     pub email: Option<String>,
+    #[serde(default)]
+    pub phone: String,
+    #[serde(default)]
+    pub company: String,
+    #[serde(default)]
+    pub plan_tier: Option<String>,
+    #[serde(default)]
+    pub rules: Option<AccountRules>,
     pub active: bool,
     #[serde(default)]
     pub expires_at: Option<u64>,
     #[serde(default)]
+    pub started_at: Option<u64>,
+    #[serde(default)]
     pub max_profiles: u64,
+    #[serde(default)]
+    pub max_devices: u64,
     #[serde(default)]
     pub note: String,
     pub created_at: u64,
@@ -87,9 +132,21 @@ pub struct AccountSession {
     pub display_name: String,
     pub admin: bool,
     #[serde(default)]
+    pub plan_tier: Option<String>,
+    #[serde(default)]
+    pub rules: Option<AccountRules>,
+    #[serde(default)]
+    pub phone: String,
+    #[serde(default)]
+    pub company: String,
+    #[serde(default)]
     pub expires_at: Option<u64>,
     #[serde(default)]
+    pub started_at: Option<u64>,
+    #[serde(default)]
     pub max_profiles: u64,
+    #[serde(default)]
+    pub max_devices: u64,
     pub workspace_key: String,
 }
 
@@ -386,8 +443,14 @@ pub async fn login(server: &str, username: &str, password: &str) -> Result<Accou
         email: ans.account.email.clone(),
         display_name: ans.account.name.clone(),
         admin: ans.account.admin,
+        plan_tier: ans.account.plan_tier.clone(),
+        rules: ans.account.rules.clone(),
+        phone: ans.account.phone.clone(),
+        company: ans.account.company.clone(),
         expires_at: ans.account.expires_at,
+        started_at: ans.account.started_at,
         max_profiles: ans.account.max_profiles,
+        max_devices: ans.account.max_devices,
         workspace_key,
     };
     {
@@ -652,6 +715,7 @@ pub async fn admin_users_list() -> Result<Vec<ManagedUser>, String> {
         .map_err(|e| e.to_string())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn admin_user_create(
     name: &str,
     username: Option<&str>,
@@ -660,6 +724,11 @@ pub async fn admin_user_create(
     expires_at: Option<u64>,
     max_profiles: Option<u64>,
     note: Option<&str>,
+    plan_tier: Option<&str>,
+    rules: Option<AccountRules>,
+    phone: Option<&str>,
+    company: Option<&str>,
+    max_devices: Option<u64>,
 ) -> Result<ManagedUser, String> {
     let (c, _) = admin_sync_client()?;
     let clean_user = username.map(str::trim).unwrap_or("");
@@ -683,6 +752,21 @@ pub async fn admin_user_create(
     if let Some(mp) = max_profiles {
         body["max_profiles"] = json!(mp);
     }
+    if let Some(md) = max_devices {
+        body["max_devices"] = json!(md);
+    }
+    if let Some(pt) = plan_tier.map(str::trim).filter(|s| !s.is_empty()) {
+        body["plan_tier"] = json!(pt);
+    }
+    if let Some(rl) = rules {
+        body["rules"] = json!(rl);
+    }
+    if let Some(ph) = phone.map(str::trim).filter(|s| !s.is_empty()) {
+        body["phone"] = json!(ph);
+    }
+    if let Some(co) = company.map(str::trim).filter(|s| !s.is_empty()) {
+        body["company"] = json!(co);
+    }
     if let Some(nt) = note.map(str::trim).filter(|s| !s.is_empty()) {
         body["note"] = json!(nt);
     }
@@ -703,6 +787,11 @@ pub async fn admin_user_update(
     max_profiles: Option<u64>,
     note: Option<&str>,
     revoke_sessions: bool,
+    plan_tier: Option<&str>,
+    rules: Option<AccountRules>,
+    phone: Option<&str>,
+    company: Option<&str>,
+    max_devices: Option<u64>,
 ) -> Result<ManagedUser, String> {
     let (c, _) = admin_sync_client()?;
     let path = format!("/admin/members/{}/credentials", url_seg(user_id)?);
@@ -726,6 +815,21 @@ pub async fn admin_user_update(
     }
     if let Some(mp) = max_profiles {
         body["max_profiles"] = json!(mp);
+    }
+    if let Some(md) = max_devices {
+        body["max_devices"] = json!(md);
+    }
+    if let Some(pt) = plan_tier.map(str::trim).filter(|s| !s.is_empty()) {
+        body["plan_tier"] = json!(pt);
+    }
+    if let Some(rl) = rules {
+        body["rules"] = json!(rl);
+    }
+    if let Some(ph) = phone {
+        body["phone"] = json!(ph.trim());
+    }
+    if let Some(co) = company {
+        body["company"] = json!(co.trim());
     }
     if let Some(nt) = note {
         body["note"] = json!(nt.trim());

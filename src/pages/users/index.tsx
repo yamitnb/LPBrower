@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Badge,
   Button,
   Checkbox,
   CopyButton,
@@ -12,14 +11,18 @@ import {
   Select,
   Switch,
   Tooltip,
+  cn,
 } from "@proxyshard/shardx-ui-kit";
 import { PageBody, PageHeader } from "../../widgets/PageHeader";
 import {
   AddIcon,
+  BuildingIcon,
   CopyIcon,
+  CrownIcon,
   DeleteIcon,
   IdCardIcon,
   KeyIcon,
+  PhoneIcon,
   RefreshIcon,
   RegenerateIcon,
 } from "../../shared/icons";
@@ -30,6 +33,16 @@ import { confirmModal } from "../../shared/model/confirm";
 import { toast } from "../../shared/model/toast";
 import { LoadError, LoadingRows } from "../../shared/ui/ListStates";
 import {
+  AccountDurationBadge,
+  AccountPlanBadge,
+  AccountPlanPicker,
+  AccountRulePills,
+  AccountRuleToggles,
+  AccountStyledName,
+  PLAN_META,
+  PLAN_ORDER,
+  PlanTierIcon,
+  RULE_DEFS,
   accountAdminCreateUser,
   accountAdminDeleteUser,
   accountAdminGetSelf,
@@ -42,13 +55,17 @@ import {
   computeRenewExpiry,
   daysUntilExpiry,
   generateSoftwareKey,
+  getPlanMeta,
   isUserExpired,
   isValidAccountEmail,
   isValidAccountUsername,
+  resolveAccountRules,
   suggestAccountUsername,
   useAccount,
+  type AccountRules,
   type CreateDurationPreset,
   type ManagedUser,
+  type PlanTier,
   type RenewDurationPreset,
 } from "../../entities/account";
 
@@ -80,6 +97,7 @@ export function UsersPage() {
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filterTab, setFilterTab] = useState<FilterTab>("all");
+  const [planFilter, setPlanFilter] = useState<"all" | PlanTier>("all");
 
   const [dialog, setDialog] = useState<ActiveDialog>(null);
   const [busy, setBusy] = useState(false);
@@ -90,11 +108,16 @@ export function UsersPage() {
   const [username, setUsername] = useState("");
   const [usernameTouched, setUsernameTouched] = useState(false);
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [company, setCompany] = useState("");
+  const [planTier, setPlanTier] = useState<PlanTier>("starter");
+  const [rules, setRules] = useState<AccountRules>(() => ({ ...PLAN_META.starter.defaultRules }));
   const [password, setPassword] = useState("");
   const [createPreset, setCreatePreset] = useState<CreateDurationPreset>("30d");
   const [renewPreset, setRenewPreset] = useState<RenewDurationPreset>("keep");
   const [customDays, setCustomDays] = useState("30");
-  const [maxProfilesText, setMaxProfilesText] = useState("0");
+  const [maxProfilesText, setMaxProfilesText] = useState("50");
+  const [maxDevicesText, setMaxDevicesText] = useState("3");
   const [note, setNote] = useState("");
   const [revokeSessions, setRevokeSessions] = useState(false);
   const [initialAdminUser, setInitialAdminUser] = useState("admin");
@@ -123,12 +146,22 @@ export function UsersPage() {
     let active = 0;
     let inactive = 0;
     let profiles = 0;
+    const plans: Record<PlanTier, number> = {
+      trial: 0,
+      starter: 0,
+      pro: 0,
+      business: 0,
+      vip: 0,
+      lifetime: 0,
+    };
     for (const u of users) {
       if (u.active && !isUserExpired(u, nowSecs)) active += 1;
       else inactive += 1;
       profiles += u.profile_count ?? 0;
+      const pm = getPlanMeta(u.plan_tier, u.expires_at);
+      plans[pm.id] += 1;
     }
-    return { total: users.length, active, inactive, profiles };
+    return { total: users.length, active, inactive, profiles, plans };
   }, [users, nowSecs]);
 
   const filtered = useMemo(() => {
@@ -137,39 +170,57 @@ export function UsersPage() {
       const expiredOrOff = !u.active || isUserExpired(u, nowSecs);
       if (filterTab === "active" && expiredOrOff) return false;
       if (filterTab === "expired" && !expiredOrOff) return false;
+      const pm = getPlanMeta(u.plan_tier, u.expires_at);
+      if (planFilter !== "all" && pm.id !== planFilter) return false;
       if (!q) return true;
       return (
         u.name.toLowerCase().includes(q) ||
         (u.username ?? "").toLowerCase().includes(q) ||
         (u.email ?? "").toLowerCase().includes(q) ||
-        (u.note ?? "").toLowerCase().includes(q)
+        (u.phone ?? "").toLowerCase().includes(q) ||
+        (u.company ?? "").toLowerCase().includes(q) ||
+        (u.note ?? "").toLowerCase().includes(q) ||
+        pm.label.toLowerCase().includes(q) ||
+        pm.short.toLowerCase().includes(q)
       );
     });
-  }, [users, query, filterTab, nowSecs]);
+  }, [users, query, filterTab, planFilter, nowSecs]);
 
   const openCreateDialog = () => {
+    const defPlan = PLAN_META.starter;
     setDisplayName("");
     setUsername("");
     setUsernameTouched(false);
     setEmail("");
+    setPhone("");
+    setCompany("");
+    setPlanTier(defPlan.id);
+    setRules({ ...defPlan.defaultRules });
     setPassword(generateSoftwareKey());
-    setCreatePreset("30d");
+    setCreatePreset(defPlan.defaultPreset);
     setCustomDays("30");
-    setMaxProfilesText("0");
+    setMaxProfilesText(String(defPlan.defaultQuota));
+    setMaxDevicesText(String(defPlan.defaultDevices));
     setNote("");
     setFormErr(null);
     setDialog({ kind: "create" });
   };
 
   const openEditDialog = (u: ManagedUser) => {
+    const pm = getPlanMeta(u.plan_tier, u.expires_at);
     setDisplayName(u.name);
     setUsername(u.username ?? "");
     setUsernameTouched(true);
     setEmail(u.email ?? "");
+    setPhone(u.phone ?? "");
+    setCompany(u.company ?? "");
+    setPlanTier(pm.id);
+    setRules(resolveAccountRules(u.rules, u.plan_tier, u.expires_at));
     setPassword("");
     setRenewPreset("keep");
     setCustomDays("30");
     setMaxProfilesText(String(u.max_profiles ?? 0));
+    setMaxDevicesText(String(u.max_devices ?? 0));
     setNote(u.note ?? "");
     setRevokeSessions(false);
     setFormErr(null);
@@ -224,8 +275,11 @@ export function UsersPage() {
   const cleanName = displayName.trim();
   const cleanUser = username.trim().toLowerCase();
   const cleanEmail = email.trim().toLowerCase();
+  const cleanPhone = phone.trim();
+  const cleanCompany = company.trim();
   const cleanNote = note.trim();
   const maxProfilesNum = parseNonNegInt(maxProfilesText, 0);
+  const maxDevicesNum = parseNonNegInt(maxDevicesText, 0);
   const customDaysNum = parseNonNegInt(customDays, 30);
 
   const editTarget = dialog?.kind === "edit" ? dialog.user : null;
@@ -265,12 +319,25 @@ export function UsersPage() {
     !emailTaken &&
     password.length >= 6;
 
+  const editOrigRules = editTarget
+    ? resolveAccountRules(editTarget.rules, editTarget.plan_tier, editTarget.expires_at)
+    : null;
+  const rulesChanged = Boolean(
+    editOrigRules && RULE_DEFS.some((d) => rules[d.key] !== editOrigRules[d.key]),
+  );
+  const editOrigPlan = editTarget ? getPlanMeta(editTarget.plan_tier, editTarget.expires_at).id : null;
+
   const editChanged =
     Boolean(editTarget) &&
     (cleanName !== editTarget!.name ||
       cleanUser !== (editTarget!.username ?? "").toLowerCase() ||
       cleanEmail !== (editTarget!.email ?? "").toLowerCase() ||
+      cleanPhone !== (editTarget!.phone ?? "") ||
+      cleanCompany !== (editTarget!.company ?? "") ||
+      planTier !== editOrigPlan ||
+      rulesChanged ||
       maxProfilesNum !== (editTarget!.max_profiles ?? 0) ||
+      maxDevicesNum !== (editTarget!.max_devices ?? 0) ||
       cleanNote !== (editTarget!.note ?? "") ||
       renewPreset !== "keep" ||
       Boolean(password) ||
@@ -317,9 +384,14 @@ export function UsersPage() {
           name: cleanName || effectiveUser,
           username: cleanUser || undefined,
           email: cleanEmail || undefined,
+          phone: cleanPhone || undefined,
+          company: cleanCompany || undefined,
+          planTier,
+          rules,
           password,
           expiresAt,
           maxProfiles: maxProfilesNum,
+          maxDevices: maxDevicesNum,
           note: cleanNote,
         });
         setUsers((prev) => [created, ...prev]);
@@ -341,10 +413,15 @@ export function UsersPage() {
           name: cleanName,
           username: cleanUser || dialog.user.username || undefined,
           email: cleanEmail,
+          phone: cleanPhone,
+          company: cleanCompany,
+          planTier,
+          rules,
           password: password || undefined,
           expiresAt: expPatch.expiresAt,
           clearExpiry: expPatch.clearExpiry,
           maxProfiles: maxProfilesNum,
+          maxDevices: maxDevicesNum,
           note: cleanNote,
           revokeSessions,
         });
@@ -385,18 +462,29 @@ export function UsersPage() {
 
   const formatHandoverText = (data: HandoverPayload): string => {
     const u = data.user;
+    const pm = getPlanMeta(u.plan_tier, u.expires_at);
+    const resolved = resolveAccountRules(u.rules, u.plan_tier, u.expires_at);
+    const enabledRules = RULE_DEFS.filter((d) => resolved[d.key]).map((d) => d.label);
     const expWord =
       u.expires_at != null ? fmtDay(`@${u.expires_at}`) : t("users.expiryLifetime");
     const quotaWord = Boolean(u.max_profiles)
       ? String(u.max_profiles)
       : t("users.unlimitedQuota");
+    const devWord = Boolean(u.max_devices)
+      ? `${u.max_devices} thiết bị`
+      : "Không giới hạn";
     const lines = [
       `LPBrowser — ${u.name}`,
+      `Gói bản quyền: ${pm.label}`,
       ...(u.username ? [`${t("account.usernameLabel")}: ${u.username}`] : []),
       ...(u.email ? [`${t("users.emailLabel")}: ${u.email}`] : []),
+      ...(u.phone ? [`SĐT / Zalo: ${u.phone}`] : []),
+      ...(u.company ? [`Công ty / Nhóm: ${u.company}`] : []),
       `${t("users.keyLabel")}: ${data.password}`,
       `${t("users.durationLabel")}: ${expWord}`,
       `${t("users.maxProfilesLabel")}: ${quotaWord}`,
+      `Giới hạn thiết bị: ${devWord}`,
+      `Quyền hạn tính năng: ${enabledRules.join(", ")}`,
     ];
     return lines.join("\n");
   };
@@ -492,10 +580,13 @@ export function UsersPage() {
               variant="neutral"
               mode="stroke"
               size="small"
-              leftIcon={<KeyIcon className="size-[17px]" />}
+              className="acct-btn-admin"
+              leftIcon={<CrownIcon className="size-[16px]" />}
               onClick={() => void openAdminDialog()}
             >
-              {t("users.adminCredentialsBtn")}
+              <span className="acct-name-admin-text font-bold">
+                {t("users.adminCredentialsBtn")}
+              </span>
             </Button>
             <Button
               variant="primary"
@@ -538,6 +629,45 @@ export function UsersPage() {
                 {stats.profiles}
               </div>
             </div>
+          </div>
+
+          {/* Plan tier quick-filter strip */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              variant="neutral"
+              mode="stroke"
+              size="xsmall"
+              className={cn(
+                "acct-pill acct-tone-neutral h-[26px]",
+                planFilter === "all" && "acct-chip-active",
+              )}
+              onClick={() => setPlanFilter("all")}
+            >
+              <span>Tất cả gói</span>
+              <span className="font-bold tabular-nums">{stats.total}</span>
+            </Button>
+            {PLAN_ORDER.map((pid) => {
+              const m = PLAN_META[pid];
+              const active = planFilter === pid;
+              return (
+                <Button
+                  key={pid}
+                  variant="neutral"
+                  mode="stroke"
+                  size="xsmall"
+                  className={cn(
+                    "acct-pill h-[26px]",
+                    `acct-tone-${m.tone}`,
+                    active && "acct-chip-active",
+                  )}
+                  leftIcon={<PlanTierIcon tier={pid} className="size-[12px]" />}
+                  onClick={() => setPlanFilter(active ? "all" : pid)}
+                >
+                  <span>{m.label}</span>
+                  <span className="font-bold tabular-nums">{stats.plans[pid]}</span>
+                </Button>
+              );
+            })}
           </div>
 
           {/* Filter tabs & subtitle */}
@@ -590,7 +720,7 @@ export function UsersPage() {
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-[minmax(220px,2fr)_minmax(150px,1.2fr)_minmax(140px,1fr)_auto] items-center gap-3 border-b border-stroke-soft-200 px-4 py-2 text-micro text-text-soft-400">
+                <div className="grid grid-cols-[minmax(220px,2fr)_minmax(180px,1.4fr)_minmax(140px,1fr)_auto] items-center gap-3 border-b border-stroke-soft-200 px-4 py-2 text-micro text-text-soft-400">
                   <span>{t("users.colAccount")}</span>
                   <span>{t("users.colLicense")}</span>
                   <span>{t("users.colUsage")}</span>
@@ -600,34 +730,36 @@ export function UsersPage() {
                   {filtered.map((u) => {
                     const expired = isUserExpired(u, nowSecs);
                     const daysLeft = daysUntilExpiry(u.expires_at, nowSecs);
-                    const statusColor = !u.active
-                      ? "gray"
-                      : expired
-                        ? "error"
-                        : "success";
-                    const statusLabel = !u.active
-                      ? t("users.statusDisabled")
-                      : expired
-                        ? t("users.statusExpired")
-                        : t("users.statusActive");
                     const showDistinctEmail =
                       Boolean(u.email) &&
                       (u.email ?? "").toLowerCase() !== (u.username ?? "").toLowerCase();
+                    const devCount = u.device_count ?? 0;
+                    const maxDev = u.max_devices ?? 0;
+                    const devLimitHit = maxDev > 0 && devCount >= maxDev;
 
                     return (
                       <div
                         key={u.id}
                         data-managed-user={u.username ?? u.id}
-                        className="grid grid-cols-[minmax(220px,2fr)_minmax(150px,1.2fr)_minmax(140px,1fr)_auto] items-center gap-3 px-4 py-3 transition-hover hover:bg-bg-hover"
+                        className="grid grid-cols-[minmax(220px,2fr)_minmax(180px,1.4fr)_minmax(140px,1fr)_auto] items-center gap-3 px-4 py-3 transition-hover hover:bg-bg-hover"
                       >
-                        {/* Identity & Note */}
-                        <div className="flex min-w-0 flex-col gap-0.5">
-                          <div className="flex min-w-0 items-center gap-1.5">
-                            <Tooltip content={u.name} whenTruncated>
-                              <span className="truncate text-ui font-medium text-text-strong-950">
-                                {u.name}
-                              </span>
-                            </Tooltip>
+                        {/* Identity, Plan Badge, Contact & Note */}
+                        <div className="flex min-w-0 flex-col gap-1">
+                          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                            <AccountStyledName
+                              name={u.name}
+                              active={u.active}
+                              planTier={u.plan_tier}
+                              expiresAt={u.expires_at}
+                              rules={u.rules}
+                              nowSecs={nowSecs}
+                              showPowerTag
+                              className="text-ui"
+                            />
+                            <AccountPlanBadge
+                              planTier={u.plan_tier}
+                              expiresAt={u.expires_at}
+                            />
                           </div>
                           <div className="flex min-w-0 flex-wrap items-center gap-2">
                             {u.username && (
@@ -658,6 +790,18 @@ export function UsersPage() {
                                 />
                               </span>
                             )}
+                            {u.phone && (
+                              <span className="inline-flex min-w-0 items-center gap-1 text-help text-text-sub-600">
+                                <PhoneIcon className="size-[12px] shrink-0 text-icon-soft-400" />
+                                <span className="truncate">{u.phone}</span>
+                              </span>
+                            )}
+                            {u.company && (
+                              <span className="inline-flex min-w-0 items-center gap-1 text-help text-text-sub-600">
+                                <BuildingIcon className="size-[12px] shrink-0 text-icon-soft-400" />
+                                <span className="truncate">{u.company}</span>
+                              </span>
+                            )}
                           </div>
                           {u.note && (
                             <Tooltip content={u.note} whenTruncated>
@@ -668,11 +812,13 @@ export function UsersPage() {
                           )}
                         </div>
 
-                        {/* License status & expiration */}
+                        {/* License duration tier & rule pills */}
                         <div className="flex min-w-0 flex-col items-start gap-1">
-                          <Badge size="small" shape="pill" color={statusColor}>
-                            {statusLabel}
-                          </Badge>
+                          <AccountDurationBadge
+                            active={u.active}
+                            expiresAt={u.expires_at}
+                            nowSecs={nowSecs}
+                          />
                           {u.expires_at == null ? (
                             <span className="text-help text-text-soft-400">
                               {t("users.expiryLifetime")}
@@ -696,6 +842,11 @@ export function UsersPage() {
                               })}
                             </span>
                           )}
+                          <AccountRulePills
+                            rules={u.rules}
+                            planTier={u.plan_tier}
+                            expiresAt={u.expires_at}
+                          />
                         </div>
 
                         {/* Quota & active devices */}
@@ -708,8 +859,15 @@ export function UsersPage() {
                                 })
                               : t("users.quotaUnlimited", { used: u.profile_count ?? 0 })}
                           </span>
-                          <span className="text-help tabular-nums text-text-soft-400">
-                            {t("users.deviceCount", { n: u.device_count ?? 0 })}
+                          <span
+                            className={cn(
+                              "text-help tabular-nums",
+                              devLimitHit ? "font-semibold text-error-text" : "text-text-soft-400",
+                            )}
+                          >
+                            {maxDev > 0
+                              ? `${devCount} / ${maxDev} thiết bị`
+                              : t("users.deviceCount", { n: devCount })}
                           </span>
                         </div>
 
@@ -773,6 +931,23 @@ export function UsersPage() {
         <div className="flex flex-col gap-3 py-3">
           {dialog?.kind === "create" && (
             <>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-help font-semibold text-text-sub-600">
+                  Gói bản quyền (License Plan)
+                </span>
+                <AccountPlanPicker
+                  value={planTier}
+                  onChange={(nextTier) => {
+                    const m = PLAN_META[nextTier];
+                    setPlanTier(nextTier);
+                    setCreatePreset(m.defaultPreset);
+                    setMaxProfilesText(String(m.defaultQuota));
+                    setMaxDevicesText(String(m.defaultDevices));
+                    setRules({ ...m.defaultRules });
+                  }}
+                />
+              </div>
+
               <Input
                 autoFocus
                 inputSize="xsmall"
@@ -834,6 +1009,25 @@ export function UsersPage() {
                 />
               </div>
 
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <Input
+                  inputSize="xsmall"
+                  label="Số điện thoại / Zalo"
+                  placeholder="0912 345 678"
+                  value={phone}
+                  maxLength={60}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+                <Input
+                  inputSize="xsmall"
+                  label="Công ty / Nhóm"
+                  placeholder="Team Ads HN"
+                  value={company}
+                  maxLength={100}
+                  onChange={(e) => setCompany(e.target.value)}
+                />
+              </div>
+
               <div className="flex items-end gap-1.5">
                 <div className="min-w-0 flex-1">
                   <Input
@@ -860,7 +1054,7 @@ export function UsersPage() {
                 <IconButton
                   size="small"
                   label={t("users.generateKeyBtn")}
-                  icon={<RegenerateIcon className="size-3.5" />}
+                  icon={<RegenerateIcon className="size-[14px]" />}
                   onClick={() => {
                     setPassword(generateSoftwareKey());
                     setFormErr(null);
@@ -868,7 +1062,7 @@ export function UsersPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <Select
                   size="xsmall"
                   label={t("users.durationLabel")}
@@ -884,6 +1078,14 @@ export function UsersPage() {
                   value={maxProfilesText}
                   onChange={(e) => setMaxProfilesText(e.target.value)}
                 />
+                <Input
+                  type="number"
+                  inputSize="xsmall"
+                  label="Giới hạn máy (0=∞)"
+                  placeholder="0"
+                  value={maxDevicesText}
+                  onChange={(e) => setMaxDevicesText(e.target.value)}
+                />
               </div>
 
               {createPreset === "custom" && (
@@ -895,6 +1097,13 @@ export function UsersPage() {
                   onChange={(e) => setCustomDays(e.target.value)}
                 />
               )}
+
+              <div className="flex flex-col gap-1.5">
+                <span className="text-help font-semibold text-text-sub-600">
+                  Quyền hạn &amp; Rules tài khoản
+                </span>
+                <AccountRuleToggles value={rules} onChange={setRules} />
+              </div>
 
               <Input
                 inputSize="xsmall"
@@ -913,6 +1122,13 @@ export function UsersPage() {
 
           {dialog?.kind === "edit" && (
             <>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-help font-semibold text-text-sub-600">
+                  Gói bản quyền (License Plan)
+                </span>
+                <AccountPlanPicker value={planTier} onChange={setPlanTier} />
+              </div>
+
               <Input
                 inputSize="xsmall"
                 label={t("account.userDisplayNameLabel")}
@@ -965,6 +1181,25 @@ export function UsersPage() {
               </div>
 
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <Input
+                  inputSize="xsmall"
+                  label="Số điện thoại / Zalo"
+                  placeholder="0912 345 678"
+                  value={phone}
+                  maxLength={60}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+                <Input
+                  inputSize="xsmall"
+                  label="Công ty / Nhóm"
+                  placeholder="Team Ads HN"
+                  value={company}
+                  maxLength={100}
+                  onChange={(e) => setCompany(e.target.value)}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <Select
                   size="xsmall"
                   label={t("users.renewLabel")}
@@ -980,6 +1215,14 @@ export function UsersPage() {
                   value={maxProfilesText}
                   onChange={(e) => setMaxProfilesText(e.target.value)}
                 />
+                <Input
+                  type="number"
+                  inputSize="xsmall"
+                  label="Giới hạn máy (0=∞)"
+                  placeholder="0"
+                  value={maxDevicesText}
+                  onChange={(e) => setMaxDevicesText(e.target.value)}
+                />
               </div>
 
               {renewPreset === "custom" && (
@@ -991,6 +1234,28 @@ export function UsersPage() {
                   onChange={(e) => setCustomDays(e.target.value)}
                 />
               )}
+
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-help font-semibold text-text-sub-600">
+                    Quyền hạn &amp; Rules tài khoản
+                  </span>
+                  <Button
+                    variant="neutral"
+                    mode="ghost"
+                    size="xsmall"
+                    onClick={() => {
+                      const m = PLAN_META[planTier];
+                      setMaxProfilesText(String(m.defaultQuota));
+                      setMaxDevicesText(String(m.defaultDevices));
+                      setRules({ ...m.defaultRules });
+                    }}
+                  >
+                    Áp dụng mặc định gói
+                  </Button>
+                </div>
+                <AccountRuleToggles value={rules} onChange={setRules} />
+              </div>
 
               <div className="flex items-end gap-1.5">
                 <div className="min-w-0 flex-1">
@@ -1020,7 +1285,7 @@ export function UsersPage() {
                 <IconButton
                   size="small"
                   label={t("users.generateKeyBtn")}
-                  icon={<RegenerateIcon className="size-3.5" />}
+                  icon={<RegenerateIcon className="size-[14px]" />}
                   onClick={() => {
                     setPassword(generateSoftwareKey());
                     setFormErr(null);
@@ -1051,15 +1316,28 @@ export function UsersPage() {
 
           {dialog?.kind === "issued" && (
             <div className="flex flex-col gap-3 rounded-control border border-stroke-soft-200 bg-bg-weak-50 px-3.5 py-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-ui font-medium text-text-strong-950">
-                  {dialog.data.user.name}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <AccountStyledName
+                    name={dialog.data.user.name}
+                    active={dialog.data.user.active}
+                    planTier={dialog.data.user.plan_tier}
+                    expiresAt={dialog.data.user.expires_at}
+                    rules={dialog.data.user.rules}
+                    nowSecs={nowSecs}
+                    showPowerTag
+                    className="text-ui"
+                  />
+                  <AccountPlanBadge
+                    planTier={dialog.data.user.plan_tier}
+                    expiresAt={dialog.data.user.expires_at}
+                  />
+                </div>
                 <Button
                   variant="primary"
                   mode="filled"
                   size="xsmall"
-                  leftIcon={<CopyIcon className="size-3.5" />}
+                  leftIcon={<CopyIcon className="size-[14px]" />}
                   onClick={() => void copyHandover(dialog.data)}
                 >
                   {t("users.copyHandoverBtn")}
@@ -1127,6 +1405,13 @@ export function UsersPage() {
                 </span>
                 <span />
               </div>
+
+              <AccountRulePills
+                rules={dialog.data.user.rules}
+                planTier={dialog.data.user.plan_tier}
+                expiresAt={dialog.data.user.expires_at}
+                showOff
+              />
 
               <p className="m-0 text-help text-text-sub-600">
                 {t("users.handoverHelp")}
