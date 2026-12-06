@@ -338,7 +338,7 @@ jobs:
           mkdir -p upload-assets
 
           # Preserve previous latest.json entries if only one OS succeeded on this run
-          gh release download "${TAG}" -p "latest.json" -D prev-manifest 2>/dev/null || true
+          gh release download "${TAG}" -R "${REPO}" -p "latest.json" -D prev-manifest 2>/dev/null || true
 
           node -e '
             const fs = require("fs"), path = require("path");
@@ -394,15 +394,18 @@ jobs:
               assets: [...assetMap.values()],
             };
             fs.writeFileSync("upload-assets/latest.json", JSON.stringify(manifest, null, 2) + "\n");
+            fs.writeFileSync(
+              "release-notes.md",
+              `Bản phát hành LPBrowser ${tag} (bản vá \`${process.env.SHORT_SHA}\`).\n\n### Thay đổi gần nhất\n${(process.env.COMMIT_NOTES || "").trim()}\n`
+            );
             console.log("Generated latest.json:\n", JSON.stringify(manifest, null, 2));
           '
 
-          NOTES_BODY="Bản phát hành LPBrowser ${TAG} (bản vá \`${SHORT_SHA}\`).\n\n### Thay đổi gần nhất\n${COMMIT_NOTES}"
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" upload-assets/* --clobber
-            gh release edit "${TAG}" --notes "$(printf '%b' "${NOTES_BODY}")"
+          if gh release view "${TAG}" -R "${REPO}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" -R "${REPO}" upload-assets/* --clobber
+            gh release edit "${TAG}" -R "${REPO}" --notes-file release-notes.md
           else
-            gh release create "${TAG}" upload-assets/* \
+            gh release create "${TAG}" -R "${REPO}" upload-assets/* \
               --title "LPBrowser ${TAG}" \
-              --notes "$(printf '%b' "${NOTES_BODY}")"
+              --notes-file release-notes.md
           fi
