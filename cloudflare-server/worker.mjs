@@ -24,6 +24,96 @@ const LOGIN_WINDOW_SECS = 60;
 const LOGIN_MAX_FAILURES = 10;
 const LOGIN_LOCK_SECS = 60;
 const ALLOWED_ITEM_KINDS = new Set(["tag", "bookmark", "automation", "extension", "sync"]);
+const ALLOWED_PLANS = new Set(["trial", "starter", "pro", "business", "vip", "lifetime"]);
+const RULE_KEYS = ["cloud_sync", "proxy_socks5", "automation", "extensions", "api_access", "export_cookies"];
+
+function normalizePlanTier(raw, expiresAt) {
+  const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (ALLOWED_PLANS.has(s)) return s;
+  if (expiresAt === null || expiresAt === undefined || Number(expiresAt) <= 0) return "lifetime";
+  return "starter";
+}
+
+function defaultRulesForPlan(planTier) {
+  if (planTier === "trial") {
+    return {
+      cloud_sync: true,
+      proxy_socks5: true,
+      automation: false,
+      extensions: true,
+      api_access: false,
+      export_cookies: false,
+    };
+  }
+  if (planTier === "starter") {
+    return {
+      cloud_sync: true,
+      proxy_socks5: true,
+      automation: false,
+      extensions: true,
+      api_access: false,
+      export_cookies: true,
+    };
+  }
+  return {
+    cloud_sync: true,
+    proxy_socks5: true,
+    automation: true,
+    extensions: true,
+    api_access: true,
+    export_cookies: true,
+  };
+}
+
+function parseRules(raw, planTier) {
+  const base = defaultRulesForPlan(planTier);
+  if (!raw) return base;
+  try {
+    const obj = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!obj || typeof obj !== "object") return base;
+    const out = { ...base };
+    for (const k of RULE_KEYS) {
+      if (typeof obj[k] === "boolean") out[k] = obj[k];
+    }
+    return out;
+  } catch {
+    return base;
+  }
+}
+
+function normalizeRulesInput(input, fallback) {
+  const out = { ...fallback };
+  if (input && typeof input === "object") {
+    for (const k of RULE_KEYS) {
+      if (typeof input[k] === "boolean") out[k] = input[k];
+    }
+  }
+  return out;
+}
+
+let userSchemaReady = false;
+async function ensureUserSchema(db) {
+  if (userSchemaReady) return;
+  try {
+    const info = await db.prepare("PRAGMA table_info(users)").all();
+    const cols = new Set((info.results || []).map((r) => String(r.name || "").toLowerCase()));
+    const alters = [];
+    if (!cols.has("plan_tier")) alters.push("ALTER TABLE users ADD COLUMN plan_tier TEXT NOT NULL DEFAULT 'starter'");
+    if (!cols.has("rules_json")) alters.push("ALTER TABLE users ADD COLUMN rules_json TEXT NOT NULL DEFAULT '{}'");
+    if (!cols.has("phone")) alters.push("ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT ''");
+    if (!cols.has("company")) alters.push("ALTER TABLE users ADD COLUMN company TEXT NOT NULL DEFAULT ''");
+    if (!cols.has("max_devices")) alters.push("ALTER TABLE users ADD COLUMN max_devices INTEGER NOT NULL DEFAULT 0");
+    if (!cols.has("started_at")) alters.push("ALTER TABLE users ADD COLUMN started_at INTEGER");
+    for (const sql of alters) {
+      try {
+        await db.prepare(sql).run();
+      } catch {}
+    }
+    userSchemaReady = true;
+  } catch (err) {
+    console.error("ensureUserSchema error:", err);
+  }
+}
 
 function nowSecs() {
   return Math.floor(Date.now() / 1000);
@@ -193,6 +283,7 @@ async function getMetaMap(db) {
 }
 
 async function ensureBootstrap(env) {
+  await ensureUserSchema(env.DB);
   let map = await getMetaMap(env.DB);
   if (map.has("team_id") && map.has("admin_password_hash")) {
     return map;
@@ -1494,16 +1585,27 @@ async function handleMe(request, url, env, caller, ctx) {
 }
 
 function formatManagedUser(row) {
+  const expiresAt = row.expires_at !== null && row.expires_at !== undefined && Number(row.expires_at) > 0
+    ? Number(row.expires_at)
+    : null;
+  const planTier = normalizePlanTier(row.plan_tier, expiresAt);
+  const rules = parseRules(row.rules_json, planTier);
   return {
     id: row.id,
     name: row.name,
     username: row.username,
     email: row.email ? row.email : null,
+    phone: row.phone || "",
+    company: row.company || "",
+    plan_tier: planTier,
+    rules,
     active: Boolean(row.active),
-    expires_at: row.expires_at !== null && row.expires_at !== undefined && Number(row.expires_at) > 0
-      ? Number(row.expires_at)
-      : null,
+    expires_at: expiresAt,
+    started_at: row.started_at !== null && row.started_at !== undefined && Number(row.started_at) > 0
+      ? Number(row.started_at)
+      : row.created_at,
     max_profiles: Number(row.max_profiles || 0),
+    max_devices: Number(row.max_devices || 0),
     note: row.note || "",
     created_at: row.created_at,
     epoch: row.epoch || 1,
@@ -1662,7 +1764,7 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
       recentSessions,
       adminOwnProf,
     ] = await env.DB.batch([
-      env.DB.prepare("SELECT active, expires_at, created_at, last_seen_at FROM users"),
+      env.DB.prepare("SELECT active, expires_at, created_at, last_seen_at, plan_tier FROM users"),
       env.DB.prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(session_size), 0) AS bytes, MAX(updated_at) AS last_sync FROM profiles WHERE user_id != ?").bind(ADMIN_ID),
       env.DB.prepare("SELECT COUNT(*) AS cnt FROM proxies WHERE user_id != ?").bind(ADMIN_ID),
       env.DB.prepare("SELECT COUNT(*) AS cnt FROM folders WHERE user_id != ?").bind(ADMIN_ID),
@@ -1687,8 +1789,11 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
     let active24h = 0;
     let active7d = 0;
     let created7d = 0;
+    const planCounts = { trial: 0, starter: 0, pro: 0, business: 0, vip: 0, lifetime: 0 };
     const allUsers = userRows.results || [];
     for (const u of allUsers) {
+      const pTier = normalizePlanTier(u.plan_tier, u.expires_at);
+      planCounts[pTier] = (planCounts[pTier] || 0) + 1;
       if (!u.active) {
         disabledCount++;
       } else if (u.expires_at && now >= Number(u.expires_at)) {
@@ -1735,6 +1840,7 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
         active_24h: active24h,
         active_7d: active7d,
         created_7d: created7d,
+        plans: planCounts,
       },
       resources: {
         profiles: Number(pRow.cnt || 0),
@@ -1764,7 +1870,8 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
   }
 
   const selectUserSql =
-    "SELECT u.id, u.name, u.username, u.email, u.active, u.expires_at, u.max_profiles, u.note, " +
+    "SELECT u.id, u.name, u.username, u.email, u.phone, u.company, u.plan_tier, u.rules_json, " +
+    "u.active, u.expires_at, u.started_at, u.max_profiles, u.max_devices, u.note, " +
     "u.created_at, u.epoch, u.last_seen_at, " +
     "COALESCE(p.cnt, 0) AS profile_count, " +
     "COALESCE(p.sess_bytes, 0) + COALESCE(it.pkg_bytes, 0) AS storage_bytes, " +
@@ -1840,13 +1947,19 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
         typeof body?.expires_at === "number" && body.expires_at > 0 ? Math.floor(body.expires_at) : null;
       const maxProfiles =
         typeof body?.max_profiles === "number" && body.max_profiles > 0 ? Math.floor(body.max_profiles) : 0;
+      const maxDevices =
+        typeof body?.max_devices === "number" && body.max_devices > 0 ? Math.floor(body.max_devices) : 0;
+      const planTier = normalizePlanTier(body?.plan_tier, expiresAt);
+      const rulesObj = normalizeRulesInput(body?.rules, defaultRulesForPlan(planTier));
+      const phone = typeof body?.phone === "string" ? body.phone.trim().slice(0, 60) : "";
+      const company = typeof body?.company === "string" ? body.company.trim().slice(0, 100) : "";
       const note = typeof body?.note === "string" ? body.note.trim().slice(0, 300) : "";
 
       const userId = "usr_" + randomHex(8);
       const passHash = await hashPassword(password);
       await env.DB.prepare(
-        "INSERT INTO users (id, name, username, username_norm, email, email_norm, password_hash, active, expires_at, max_profiles, note, created_at, epoch) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, 1)"
+        "INSERT INTO users (id, name, username, username_norm, email, email_norm, password_hash, active, expires_at, started_at, max_profiles, max_devices, plan_tier, rules_json, phone, company, note, created_at, epoch) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)"
       )
         .bind(
           userId,
@@ -1857,7 +1970,13 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
           parsedEmail.norm,
           passHash,
           expiresAt,
+          caller.now,
           maxProfiles,
+          maxDevices,
+          planTier,
+          JSON.stringify(rulesObj),
+          phone,
+          company,
           note,
           caller.now
         )
@@ -2010,7 +2129,7 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
 
       if (parts.length === 3 && parts[2] === "credentials" && method === "PUT") {
         const current = await env.DB.prepare(
-          "SELECT id, name, username, username_norm, email, email_norm, password_hash, expires_at, max_profiles, note, epoch FROM users WHERE id = ?"
+          "SELECT id, name, username, username_norm, email, email_norm, phone, company, plan_tier, rules_json, password_hash, expires_at, started_at, max_profiles, max_devices, note, epoch, created_at FROM users WHERE id = ?"
         )
           .bind(userId)
           .first();
@@ -2061,11 +2180,16 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
         }
 
         let nextExpiresAt = current.expires_at ?? null;
+        let nextStartedAt = current.started_at || current.created_at || caller.now;
         if (body?.expires_at !== undefined) {
+          const wasExpired = isExpired(current.expires_at, caller.now);
           nextExpiresAt =
             typeof body.expires_at === "number" && body.expires_at > 0
               ? Math.floor(body.expires_at)
               : null;
+          if (wasExpired && nextExpiresAt && nextExpiresAt > caller.now) {
+            nextStartedAt = caller.now;
+          }
         }
 
         let nextMaxProfiles = Number(current.max_profiles || 0);
@@ -2074,6 +2198,33 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
             typeof body.max_profiles === "number" && body.max_profiles > 0
               ? Math.floor(body.max_profiles)
               : 0;
+        }
+
+        let nextMaxDevices = Number(current.max_devices || 0);
+        if (body?.max_devices !== undefined && body.max_devices !== null) {
+          nextMaxDevices =
+            typeof body.max_devices === "number" && body.max_devices > 0
+              ? Math.floor(body.max_devices)
+              : 0;
+        }
+
+        const currentPlan = normalizePlanTier(current.plan_tier, current.expires_at);
+        const nextPlanTier =
+          typeof body?.plan_tier === "string" && ALLOWED_PLANS.has(body.plan_tier.trim().toLowerCase())
+            ? body.plan_tier.trim().toLowerCase()
+            : currentPlan;
+
+        const currentRules = parseRules(current.rules_json, currentPlan);
+        const nextRules = body?.rules ? normalizeRulesInput(body.rules, currentRules) : currentRules;
+
+        let nextPhone = current.phone || "";
+        if (typeof body?.phone === "string") {
+          nextPhone = body.phone.trim().slice(0, 60);
+        }
+
+        let nextCompany = current.company || "";
+        if (typeof body?.company === "string") {
+          nextCompany = body.company.trim().slice(0, 100);
         }
 
         let nextNote = current.note || "";
@@ -2098,7 +2249,8 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
 
         await env.DB.prepare(
           "UPDATE users SET name = ?, username = ?, username_norm = ?, email = ?, email_norm = ?, " +
-            "password_hash = ?, expires_at = ?, max_profiles = ?, note = ?, epoch = ? WHERE id = ?"
+            "phone = ?, company = ?, plan_tier = ?, rules_json = ?, password_hash = ?, expires_at = ?, " +
+            "started_at = ?, max_profiles = ?, max_devices = ?, note = ?, epoch = ? WHERE id = ?"
         )
           .bind(
             nextName,
@@ -2106,9 +2258,15 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
             nextNorm,
             nextEmail,
             nextEmailNorm,
+            nextPhone,
+            nextCompany,
+            nextPlanTier,
+            JSON.stringify(nextRules),
             nextPassHash,
             nextExpiresAt,
+            nextStartedAt,
             nextMaxProfiles,
+            nextMaxDevices,
             nextNote,
             nextEpoch,
             userId
@@ -2468,7 +2626,7 @@ export default {
             env.DB.prepare("SELECT COUNT(*) AS ext_cnt, COALESCE(SUM(package_size), 0) AS bytes FROM items WHERE user_id = ? AND kind = 'extension'").bind(caller.id),
             env.DB.prepare("SELECT COUNT(DISTINCT CASE WHEN device_id != '' THEN device_id ELSE token_hash END) AS dcnt FROM user_sessions WHERE user_id = ? AND epoch = ?").bind(caller.id, caller.epoch),
             env.DB.prepare("SELECT COUNT(*) AS lcnt FROM leases WHERE user_id = ? AND expires_at > ?").bind(caller.id, caller.now),
-            env.DB.prepare("SELECT created_at, last_seen_at, note FROM users WHERE id = ?").bind(caller.id),
+            env.DB.prepare("SELECT created_at, last_seen_at, note, plan_tier, rules_json, phone, company, max_devices, started_at FROM users WHERE id = ?").bind(caller.id),
           ]);
           const p = (profAgg.results || [])[0] || {};
           const pr = (proxyAgg.results || [])[0] || {};
@@ -2477,6 +2635,7 @@ export default {
           const d = (devAgg.results || [])[0] || {};
           const l = (leaseAgg.results || [])[0] || {};
           const um = (userMeta.results || [])[0] || {};
+          const pTier = normalizePlanTier(um.plan_tier, caller.expiresAt);
           stats = {
             profile_count: Number(p.cnt || 0),
             proxy_count: Number(pr.cnt || 0),
@@ -2487,8 +2646,14 @@ export default {
             storage_bytes: Number(p.bytes || 0) + Number(it.bytes || 0),
             last_sync_at: p.last_sync ?? null,
             created_at: um.created_at ?? null,
+            started_at: um.started_at ?? um.created_at ?? null,
             last_seen_at: um.last_seen_at ?? null,
             note: um.note || "",
+            plan_tier: pTier,
+            rules: parseRules(um.rules_json, pTier),
+            phone: um.phone || "",
+            company: um.company || "",
+            max_devices: Number(um.max_devices || 0),
           };
         }
         return jsonResponse({

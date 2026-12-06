@@ -20,7 +20,13 @@ CREATE TABLE IF NOT EXISTS users (
   note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   epoch INTEGER NOT NULL DEFAULT 1,
-  last_seen_at INTEGER
+  last_seen_at INTEGER,
+  plan_tier TEXT NOT NULL DEFAULT 'starter',
+  rules_json TEXT NOT NULL DEFAULT '{}',
+  phone TEXT NOT NULL DEFAULT '',
+  company TEXT NOT NULL DEFAULT '',
+  max_devices INTEGER NOT NULL DEFAULT 0,
+  started_at INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_users_username_norm ON users(username_norm);

@@ -137,6 +137,32 @@ const PORTAL_HTML = `<!DOCTYPE html>
       --color-danger-soft: #fef2f2;
       --color-neutral-soft: #f1f5f9;
 
+      /* Plan, Rule & Duration Semantic Colors */
+      --color-teal: #0f766e;
+      --color-teal-soft: #f0fdfa;
+      --color-teal-border: rgba(15, 118, 110, 0.25);
+      --color-sky: #0284c7;
+      --color-sky-soft: #e0f2fe;
+      --color-sky-border: rgba(2, 132, 199, 0.26);
+      --color-indigo: #4f46e5;
+      --color-indigo-soft: #eef2ff;
+      --color-indigo-border: rgba(79, 70, 229, 0.26);
+      --color-violet: #7c3aed;
+      --color-violet-soft: #f3e8ff;
+      --color-violet-border: rgba(124, 58, 237, 0.26);
+      --color-amber: #b45309;
+      --color-amber-soft: #fef3c7;
+      --color-amber-border: rgba(217, 119, 6, 0.28);
+      --color-orange: #c2410c;
+      --color-orange-soft: #ffedd5;
+      --color-orange-border: rgba(234, 88, 12, 0.3);
+      --color-rose: #be123c;
+      --color-rose-soft: #ffe4e6;
+      --color-rose-border: rgba(225, 29, 72, 0.26);
+      --color-emerald: #047857;
+      --color-emerald-soft: #d1fae5;
+      --color-emerald-border: rgba(5, 150, 105, 0.28);
+
       --color-backdrop: rgba(15, 23, 42, 0.52);
       --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
       --shadow-modal: 0 20px 48px rgba(15, 23, 42, 0.22);
@@ -175,6 +201,31 @@ const PORTAL_HTML = `<!DOCTYPE html>
       --color-danger: #f87171;
       --color-danger-soft: rgba(248, 113, 113, 0.14);
       --color-neutral-soft: #1e293b;
+
+      --color-teal: #2dd4bf;
+      --color-teal-soft: rgba(45, 212, 191, 0.14);
+      --color-teal-border: rgba(45, 212, 191, 0.3);
+      --color-sky: #38bdf8;
+      --color-sky-soft: rgba(56, 189, 248, 0.14);
+      --color-sky-border: rgba(56, 189, 248, 0.3);
+      --color-indigo: #818cf8;
+      --color-indigo-soft: rgba(129, 140, 248, 0.15);
+      --color-indigo-border: rgba(129, 140, 248, 0.32);
+      --color-violet: #c084fc;
+      --color-violet-soft: rgba(192, 132, 252, 0.15);
+      --color-violet-border: rgba(192, 132, 252, 0.32);
+      --color-amber: #fbbf24;
+      --color-amber-soft: rgba(251, 191, 36, 0.14);
+      --color-amber-border: rgba(251, 191, 36, 0.32);
+      --color-orange: #fb923c;
+      --color-orange-soft: rgba(251, 146, 60, 0.16);
+      --color-orange-border: rgba(251, 146, 60, 0.34);
+      --color-rose: #fb7185;
+      --color-rose-soft: rgba(251, 113, 133, 0.15);
+      --color-rose-border: rgba(251, 113, 133, 0.32);
+      --color-emerald: #34d399;
+      --color-emerald-soft: rgba(52, 211, 153, 0.15);
+      --color-emerald-border: rgba(52, 211, 153, 0.32);
 
       --color-backdrop: rgba(2, 6, 23, 0.76);
       --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
@@ -1078,8 +1129,11 @@ const PORTAL_HTML = `<!DOCTYPE html>
       transition: width 0.25s ease;
     }
     .progress-fill.warn { background: var(--color-warning); }
+    .progress-fill.orange { background: var(--color-orange); }
     .progress-fill.danger { background: var(--color-danger); }
     .progress-fill.ok { background: var(--color-success); }
+    .progress-fill.indigo { background: var(--color-indigo); }
+    .progress-fill.sky { background: var(--color-sky); }
 
     .mini-pills {
       display: flex;
@@ -1088,44 +1142,245 @@ const PORTAL_HTML = `<!DOCTYPE html>
       margin-top: 5px;
     }
     .mini-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
       font-size: 11px;
       font-weight: 600;
-      padding: 1px 7px;
-      border-radius: 5px;
+      padding: 2px 7px;
+      border-radius: 6px;
       background: var(--color-neutral-soft);
       color: var(--color-ink-2);
     }
 
-    /* Badges */
+    /* Badges & Semantic Tones */
     .badge {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      padding: 2px 9px;
+      padding: 2.5px 9px;
       border-radius: var(--radius-pill);
       font-size: 11.5px;
       font-weight: 600;
       white-space: nowrap;
+      border: 1px solid transparent;
+      line-height: 1.35;
     }
-    .badge-success {
-      background: var(--color-success-soft);
-      color: var(--color-success);
+    .badge svg, .rule-pill svg, .plan-chip svg, .plan-opt svg, .rule-toggle svg {
+      flex-shrink: 0;
     }
-    .badge-warning {
-      background: var(--color-warning-soft);
-      color: var(--color-warning);
+    .badge-success { background: var(--color-success-soft); color: var(--color-success); border-color: var(--color-emerald-border); }
+    .badge-warning { background: var(--color-warning-soft); color: var(--color-warning); border-color: var(--color-amber-border); }
+    .badge-orange  { background: var(--color-orange-soft); color: var(--color-orange); border-color: var(--color-orange-border); }
+    .badge-danger  { background: var(--color-danger-soft); color: var(--color-danger); border-color: rgba(220, 38, 38, 0.25); }
+    .badge-neutral { background: var(--color-neutral-soft); color: var(--color-ink-3); border-color: var(--color-border); }
+    .badge-accent  { background: var(--color-accent-soft); color: var(--color-accent); border-color: var(--color-sky-border); }
+    .badge-teal    { background: var(--color-teal-soft); color: var(--color-teal); border-color: var(--color-teal-border); }
+    .badge-sky     { background: var(--color-sky-soft); color: var(--color-sky); border-color: var(--color-sky-border); }
+    .badge-indigo  { background: var(--color-indigo-soft); color: var(--color-indigo); border-color: var(--color-indigo-border); }
+    .badge-violet  { background: var(--color-violet-soft); color: var(--color-violet); border-color: var(--color-violet-border); }
+    .badge-amber   { background: var(--color-amber-soft); color: var(--color-amber); border-color: var(--color-amber-border); }
+    .badge-rose    { background: var(--color-rose-soft); color: var(--color-rose); border-color: var(--color-rose-border); }
+    .badge-emerald { background: var(--color-emerald-soft); color: var(--color-emerald); border-color: var(--color-emerald-border); }
+
+    /* Rule Pills */
+    .rule-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 5px;
     }
-    .badge-danger {
-      background: var(--color-danger-soft);
-      color: var(--color-danger);
+    .rule-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      white-space: nowrap;
     }
-    .badge-neutral {
+    .rule-pill.tone-sky     { background: var(--color-sky-soft); color: var(--color-sky); border-color: var(--color-sky-border); }
+    .rule-pill.tone-emerald { background: var(--color-emerald-soft); color: var(--color-emerald); border-color: var(--color-emerald-border); }
+    .rule-pill.tone-violet  { background: var(--color-violet-soft); color: var(--color-violet); border-color: var(--color-violet-border); }
+    .rule-pill.tone-indigo  { background: var(--color-indigo-soft); color: var(--color-indigo); border-color: var(--color-indigo-border); }
+    .rule-pill.tone-amber   { background: var(--color-amber-soft); color: var(--color-amber); border-color: var(--color-amber-border); }
+    .rule-pill.tone-rose    { background: var(--color-rose-soft); color: var(--color-rose); border-color: var(--color-rose-border); }
+    .rule-pill.is-off {
+      background: var(--color-neutral-soft);
+      color: var(--color-ink-3);
+      border-color: var(--color-border);
+      opacity: 0.65;
+      text-decoration: line-through;
+    }
+
+    /* Plan summary chips in overview strip */
+    .plan-legend-bar {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .plan-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: var(--radius-pill);
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: transform 0.1s ease, box-shadow 0.15s ease;
+    }
+    .plan-chip:hover {
+      transform: translateY(-1px);
+    }
+    .plan-chip.active-filter {
+      box-shadow: 0 0 0 2px var(--color-accent);
+    }
+
+    /* Interactive Plan & Rule Selectors inside Modals */
+    .plan-picker-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 520px) {
+      .plan-picker-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    .plan-opt {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      border: 1.5px solid var(--color-border);
+      background: var(--color-surface);
+      color: var(--color-ink-2);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+    }
+    .plan-opt:hover {
+      background: var(--color-surface-subtle);
+    }
+    .plan-opt .plan-opt-sub {
+      display: block;
+      font-size: 10.5px;
+      font-weight: 500;
+      opacity: 0.8;
+    }
+    .plan-opt.selected.tone-teal    { background: var(--color-teal-soft); color: var(--color-teal); border-color: var(--color-teal); }
+    .plan-opt.selected.tone-sky     { background: var(--color-sky-soft); color: var(--color-sky); border-color: var(--color-sky); }
+    .plan-opt.selected.tone-violet  { background: var(--color-violet-soft); color: var(--color-violet); border-color: var(--color-violet); }
+    .plan-opt.selected.tone-amber   { background: var(--color-amber-soft); color: var(--color-amber); border-color: var(--color-amber); }
+    .plan-opt.selected.tone-rose    { background: var(--color-rose-soft); color: var(--color-rose); border-color: var(--color-rose); }
+    .plan-opt.selected.tone-emerald { background: var(--color-emerald-soft); color: var(--color-emerald); border-color: var(--color-emerald); }
+
+    .rule-toggle-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+    }
+    @media (max-width: 520px) {
+      .rule-toggle-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+    .rule-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      border: 1.5px solid var(--color-border);
+      background: var(--color-surface-subtle);
+      color: var(--color-ink-3);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+    }
+    .rule-toggle-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+    .rule-toggle-state {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: var(--radius-pill);
       background: var(--color-neutral-soft);
       color: var(--color-ink-3);
     }
-    .badge-accent {
-      background: var(--color-accent-soft);
-      color: var(--color-accent);
+    .rule-toggle.is-on.tone-sky     { background: var(--color-sky-soft); color: var(--color-sky); border-color: var(--color-sky-border); }
+    .rule-toggle.is-on.tone-emerald { background: var(--color-emerald-soft); color: var(--color-emerald); border-color: var(--color-emerald-border); }
+    .rule-toggle.is-on.tone-violet  { background: var(--color-violet-soft); color: var(--color-violet); border-color: var(--color-violet-border); }
+    .rule-toggle.is-on.tone-indigo  { background: var(--color-indigo-soft); color: var(--color-indigo); border-color: var(--color-indigo-border); }
+    .rule-toggle.is-on.tone-amber   { background: var(--color-amber-soft); color: var(--color-amber); border-color: var(--color-amber-border); }
+    .rule-toggle.is-on.tone-rose    { background: var(--color-rose-soft); color: var(--color-rose); border-color: var(--color-rose-border); }
+    .rule-toggle.is-on .rule-toggle-state {
+      background: currentColor;
+      color: var(--color-surface);
+    }
+
+    /* Rule detail matrix inside Account Detail Modal */
+    .rule-detail-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 640px) {
+      .rule-detail-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    .rule-detail-card {
+      padding: 9px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--color-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .rule-detail-card.tone-sky     { background: var(--color-sky-soft); color: var(--color-sky); border-color: var(--color-sky-border); }
+    .rule-detail-card.tone-emerald { background: var(--color-emerald-soft); color: var(--color-emerald); border-color: var(--color-emerald-border); }
+    .rule-detail-card.tone-violet  { background: var(--color-violet-soft); color: var(--color-violet); border-color: var(--color-violet-border); }
+    .rule-detail-card.tone-indigo  { background: var(--color-indigo-soft); color: var(--color-indigo); border-color: var(--color-indigo-border); }
+    .rule-detail-card.tone-amber   { background: var(--color-amber-soft); color: var(--color-amber); border-color: var(--color-amber-border); }
+    .rule-detail-card.tone-rose    { background: var(--color-rose-soft); color: var(--color-rose); border-color: var(--color-rose-border); }
+    .rule-detail-card.is-off {
+      background: var(--color-surface-subtle);
+      color: var(--color-ink-3);
+      opacity: 0.72;
+    }
+    .copy-chip svg {
+      flex-shrink: 0;
+      opacity: 0.78;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 540px) {
+      .grid-3 {
+        grid-template-columns: minmax(0, 1fr);
+      }
     }
 
     /* Switch */
@@ -1204,7 +1459,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
     }
     .modal {
       width: 100%;
-      max-width: 540px;
+      max-width: 600px;
       max-height: calc(100vh - 32px);
       overflow-y: auto;
       background: var(--color-surface);
@@ -1577,6 +1832,11 @@ const PORTAL_HTML = `<!DOCTYPE html>
         </div>
       </section>
 
+      <section class="sys-strip" style="padding: 9px 14px;">
+        <div id="planLegendBar" class="plan-legend-bar"></div>
+        <span style="font-size: 11.5px; color: var(--color-ink-3);">Nhấn vào gói bản quyền để lọc nhanh</span>
+      </section>
+
       <section class="toolbar">
         <div class="tabs" role="tablist">
           <button type="button" class="tab-btn active" data-filter="all">Tất cả <span id="cntAll" class="tab-count">0</span></button>
@@ -1585,8 +1845,17 @@ const PORTAL_HTML = `<!DOCTYPE html>
           <button type="button" class="tab-btn" data-filter="inactive">Hết hạn / Đã khóa <span id="cntInactive" class="tab-count">0</span></button>
           <button type="button" class="tab-btn" data-filter="online">Đang mở hồ sơ <span id="cntOnline" class="tab-count">0</span></button>
         </div>
-        <div class="search-wrap">
-          <input id="searchInput" class="input" type="search" placeholder="Tìm tên, username, email, ID, ghi chú…" />
+        <div class="search-wrap" style="max-width: 680px;">
+          <input id="searchInput" class="input" type="search" placeholder="Tìm tên, username, email, SĐT, công ty, ID, ghi chú…" />
+          <select id="planFilterSelect" class="select" aria-label="Lọc theo gói bản quyền" style="min-width: 145px;">
+            <option value="all">Tất cả gói</option>
+            <option value="trial">Dùng thử</option>
+            <option value="starter">Cơ bản</option>
+            <option value="pro">Chuyên nghiệp (Pro)</option>
+            <option value="business">Doanh nghiệp</option>
+            <option value="vip">VIP</option>
+            <option value="lifetime">Trọn đời</option>
+          </select>
           <select id="sortSelect" class="select" aria-label="Sắp xếp danh sách">
             <option value="created_desc">Mới cấp gần nhất</option>
             <option value="seen_desc">Hoạt động gần nhất</option>
@@ -1600,8 +1869,8 @@ const PORTAL_HTML = `<!DOCTYPE html>
 
       <section class="table-card">
         <div class="table-head">
-          <span>Khách hàng &amp; Đăng nhập</span>
-          <span>Trạng thái &amp; Thời hạn Key</span>
+          <span>Khách hàng, Gói &amp; Liên hệ</span>
+          <span>Thời hạn &amp; Quyền hạn (Rules)</span>
           <span>Hồ sơ &amp; Tài nguyên đám mây</span>
           <span>Thiết bị &amp; Đồng bộ</span>
           <span style="text-align: right;">Quản lý</span>
@@ -1636,8 +1905,103 @@ const PORTAL_HTML = `<!DOCTYPE html>
       let users = [];
       let overview = null;
       let currentFilter = "all";
+      let currentPlanFilter = "all";
       let currentSort = "created_desc";
       let searchQuery = "";
+
+      const ICONS = {
+        spark: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3m0 12v3M3 12h3m12 0h3m-2.6-6.4-2.1 2.1M7.7 16.3l-2.1 2.1m0-12.8 2.1 2.1m8.6 8.6 2.1 2.1"/></svg>',
+        layers: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+        zap: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+        briefcase: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>',
+        crown: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14"/></svg>',
+        infinity: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z"/></svg>',
+        cloud: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>',
+        shield: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>',
+        puzzle: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>',
+        terminal: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
+        key: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>',
+        lock: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+        xcircle: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
+        flame: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>',
+        alert: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+        clock: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+        calendar: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+        calcheck: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="m9 16 2 2 4-4"/></svg>',
+        phone: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
+        building: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/></svg>',
+        monitor: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
+      };
+
+      const PLAN_META = {
+        trial:    { id: "trial",    label: "Dùng thử",      short: "Trial",    tone: "teal",    badge: "badge-teal",    icon: ICONS.spark,     days: "7",   quota: 10,  devices: 1, rules: { cloud_sync: true, proxy_socks5: true, automation: false, extensions: true, api_access: false, export_cookies: false } },
+        starter:  { id: "starter",  label: "Cơ bản",        short: "Starter",  tone: "sky",     badge: "badge-sky",     icon: ICONS.layers,    days: "30",  quota: 30,  devices: 2, rules: { cloud_sync: true, proxy_socks5: true, automation: false, extensions: true, api_access: false, export_cookies: true } },
+        pro:      { id: "pro",      label: "Chuyên nghiệp", short: "Pro",      tone: "violet",  badge: "badge-violet",  icon: ICONS.zap,       days: "90",  quota: 100, devices: 5, rules: { cloud_sync: true, proxy_socks5: true, automation: true,  extensions: true, api_access: true,  export_cookies: true } },
+        business: { id: "business", label: "Doanh nghiệp",  short: "Business", tone: "amber",   badge: "badge-amber",   icon: ICONS.briefcase, days: "180", quota: 300, devices: 10, rules: { cloud_sync: true, proxy_socks5: true, automation: true,  extensions: true, api_access: true,  export_cookies: true } },
+        vip:      { id: "vip",      label: "VIP",           short: "VIP",      tone: "rose",    badge: "badge-rose",    icon: ICONS.crown,     days: "365", quota: 0,   devices: 0, rules: { cloud_sync: true, proxy_socks5: true, automation: true,  extensions: true, api_access: true,  export_cookies: true } },
+        lifetime: { id: "lifetime", label: "Trọn đời",      short: "Lifetime", tone: "emerald", badge: "badge-emerald", icon: ICONS.infinity,  days: "0",   quota: 0,   devices: 0, rules: { cloud_sync: true, proxy_socks5: true, automation: true,  extensions: true, api_access: true,  export_cookies: true } },
+      };
+      const PLAN_ORDER = ["trial", "starter", "pro", "business", "vip", "lifetime"];
+
+      const RULE_DEFS = [
+        { key: "cloud_sync",     label: "Đồng bộ đám mây", short: "Đồng bộ",  tone: "sky",     icon: ICONS.cloud,    desc: "Đồng bộ hồ sơ & phiên làm việc đa máy tính" },
+        { key: "proxy_socks5",   label: "Proxy SOCKS5/UDP", short: "Proxy",    tone: "emerald", icon: ICONS.shield,   desc: "Định tuyến SOCKS5, UDP Relay & chống rò rỉ WebRTC" },
+        { key: "automation",     label: "Tự động hóa",      short: "Tự động",  tone: "violet",  icon: ICONS.zap,      desc: "Chạy kịch bản tự động hóa trình duyệt" },
+        { key: "extensions",     label: "Tiện ích mở rộng", short: "Tiện ích", tone: "indigo",  icon: ICONS.puzzle,   desc: "Cài đặt và đồng bộ kho tiện ích mở rộng" },
+        { key: "api_access",     label: "Local API / CDP",  short: "API/CDP",  tone: "amber",   icon: ICONS.terminal, desc: "Kết nối tự động hóa qua Local API & CDP" },
+        { key: "export_cookies", label: "Xuất / Nhập Cookie", short: "Cookie", tone: "rose",    icon: ICONS.key,      desc: "Cho phép xuất và nhập tệp Cookie hồ sơ" },
+      ];
+
+      function getPlanMeta(tier, expiresAt) {
+        const key = (tier && PLAN_META[tier]) ? tier : (!expiresAt ? "lifetime" : "starter");
+        return PLAN_META[key];
+      }
+
+      function renderPlanBadge(tier, expiresAt) {
+        const m = getPlanMeta(tier, expiresAt);
+        return '<span class="badge ' + m.badge + '" title="Gói bản quyền: ' + esc(m.label) + '">' + m.icon + '<span>' + esc(m.label) + '</span></span>';
+      }
+
+      function getDurationBadgeInfo(u, now) {
+        if (!u.active) {
+          return { key: "disabled", label: "Đã khóa", sub: u.expires_at ? "Hạn cũ: " + fmtDate(u.expires_at) : "Vĩnh viễn", cls: "badge-neutral", barCls: "danger", icon: ICONS.lock, pct: 0 };
+        }
+        if (!u.expires_at) {
+          return { key: "lifetime", label: "Vĩnh viễn", sub: "Không giới hạn thời gian", cls: "badge-emerald", barCls: "ok", icon: ICONS.infinity, pct: 100 };
+        }
+        const rem = Number(u.expires_at) - now;
+        const start = Number(u.started_at || u.created_at || (u.expires_at - 30 * 86400));
+        const span = Math.max(86400, Number(u.expires_at) - start);
+        const pct = Math.max(0, Math.min(100, Math.round((rem / span) * 100)));
+        if (rem <= 0) {
+          return { key: "expired", label: "Đã hết hạn", sub: "Hết hạn ngày " + fmtDate(u.expires_at), cls: "badge-danger", barCls: "danger", icon: ICONS.xcircle, pct: 0 };
+        }
+        if (rem < 86400) {
+          const hrs = Math.max(1, Math.ceil(rem / 3600));
+          return { key: "today", label: "Còn " + hrs + " giờ", sub: "Hết hạn hôm nay (" + fmtDateTime(u.expires_at) + ")", cls: "badge-orange", barCls: "orange", icon: ICONS.flame, pct: Math.max(4, pct) };
+        }
+        const days = Math.ceil(rem / 86400);
+        if (days <= 7) {
+          return { key: "soon", label: "Sắp hết hạn (" + days + " ngày)", sub: "Đến " + fmtDate(u.expires_at), cls: "badge-warning", barCls: "warn", icon: ICONS.alert, pct };
+        }
+        if (days <= 30) {
+          return { key: "month", label: "Còn " + days + " ngày", sub: "Gói ngắn hạn — Đến " + fmtDate(u.expires_at), cls: "badge-sky", barCls: "sky", icon: ICONS.clock, pct };
+        }
+        if (days <= 90) {
+          return { key: "quarter", label: "Còn " + days + " ngày", sub: "Gói tiêu chuẩn — Đến " + fmtDate(u.expires_at), cls: "badge-success", barCls: "ok", icon: ICONS.calendar, pct };
+        }
+        return { key: "long", label: "Dài hạn (" + days + " ngày)", sub: "Đến " + fmtDate(u.expires_at), cls: "badge-indigo", barCls: "indigo", icon: ICONS.calcheck, pct };
+      }
+
+      function renderRulePills(rulesObj, showOff = false) {
+        const r = rulesObj || {};
+        const items = RULE_DEFS.filter((d) => showOff || r[d.key] !== false);
+        if (!items.length) return '<span class="field-hint">Chưa bật quyền nào</span>';
+        return '<div class="rule-strip">' + items.map((d) => {
+          const on = r[d.key] !== false;
+          return '<span class="rule-pill ' + (on ? ('tone-' + d.tone) : 'is-off') + '" title="' + esc(d.label + (on ? ': Đang bật — ' : ': Đã tắt — ') + d.desc) + '">' + d.icon + '<span>' + esc(d.short) + '</span></span>';
+        }).join("") + '</div>';
+      }
 
       const $ = (id) => document.getElementById(id);
       $("hostBadge").textContent = location.host;
@@ -1840,21 +2204,38 @@ const PORTAL_HTML = `<!DOCTYPE html>
         $("authError").classList.add("hidden");
         const box = $("memberInfoBody");
         const now = Math.floor(Date.now() / 1000);
-        let expText = "Vĩnh viễn";
-        if (account.expires_at) {
-          const daysLeft = Math.max(0, Math.ceil((account.expires_at - now) / 86400));
-          expText = fmtDate(account.expires_at) + " (còn " + daysLeft + " ngày)";
-        }
+        const planTier = account.plan_tier || stats?.plan_tier;
+        const rulesObj = account.rules || stats?.rules || null;
+        const maxDevices = Number(account.max_devices ?? stats?.max_devices ?? 0);
+        const dInfo = getDurationBadgeInfo({
+          active: account.active !== false,
+          expires_at: account.expires_at,
+          started_at: account.started_at || stats?.started_at,
+          created_at: account.created_at || stats?.created_at,
+        }, now);
         const profCount = stats ? Number(stats.profile_count || 0) : 0;
         const quotaText = account.max_profiles > 0
           ? profCount + " / " + account.max_profiles + " hồ sơ"
           : profCount + " hồ sơ (Không giới hạn)";
+        const devCount = stats ? Number(stats.device_count || 0) : 0;
+        const devText = maxDevices > 0
+          ? devCount + " / " + maxDevices + " thiết bị"
+          : devCount + " thiết bị (Không giới hạn)";
 
         let html =
+          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">' +
+            renderPlanBadge(planTier, account.expires_at) +
+            '<span class="badge ' + dInfo.cls + '">' + dInfo.icon + '<span>' + esc(dInfo.label) + '</span></span>' +
+          '</div>' +
+          (account.expires_at
+            ? '<div class="progress-track" style="margin-bottom:8px;"><div class="progress-fill ' + dInfo.barCls + '" style="width:' + dInfo.pct + '%"></div></div>'
+            : '') +
           '<div class="handover-line"><span>Tên hiển thị</span><strong>' + esc(account.name) + '</strong></div>' +
           '<div class="handover-line"><span>Tên đăng nhập</span><strong>@' + esc(account.username) + '</strong></div>' +
           (account.email ? '<div class="handover-line"><span>Email</span><strong>' + esc(account.email) + '</strong></div>' : '') +
-          '<div class="handover-line"><span>Thời hạn Key</span><strong>' + esc(expText) + '</strong></div>' +
+          ((account.phone || stats?.phone) ? '<div class="handover-line"><span>SĐT / Zalo</span><strong>' + esc(account.phone || stats?.phone) + '</strong></div>' : '') +
+          ((account.company || stats?.company) ? '<div class="handover-line"><span>Công ty / Nhóm</span><strong>' + esc(account.company || stats?.company) + '</strong></div>' : '') +
+          '<div class="handover-line"><span>Thời hạn Key</span><strong>' + esc(dInfo.sub) + '</strong></div>' +
           '<div class="handover-line"><span>Hồ sơ đám mây</span><strong>' + esc(quotaText) + '</strong></div>';
 
         if (stats) {
@@ -1866,12 +2247,17 @@ const PORTAL_HTML = `<!DOCTYPE html>
               Number(stats.extension_count || 0) + ' Tiện ích' +
             '</strong></div>' +
             '<div class="handover-line"><span>Thiết bị đang đăng nhập</span><strong>' +
-              Number(stats.device_count || 0) + ' thiết bị' +
+              esc(devText) +
               (stats.open_lease_count > 0 ? ' (' + stats.open_lease_count + ' hồ sơ đang mở)' : '') +
             '</strong></div>' +
             '<div class="handover-line"><span>Đồng bộ gần nhất</span><strong>' + esc(fmtDateTime(stats.last_sync_at)) + '</strong></div>' +
             (stats.created_at ? '<div class="handover-line"><span>Ngày cấp tài khoản</span><strong>' + esc(fmtDate(stats.created_at)) + '</strong></div>' : '');
         }
+        html +=
+          '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--color-border);">' +
+            '<div style="font-size:11.5px;color:var(--color-ink-3);font-weight:600;margin-bottom:4px;">Quyền hạn tính năng (Rules)</div>' +
+            renderRulePills(rulesObj, true) +
+          '</div>';
         box.innerHTML = html;
         $("memberInfoCard").classList.remove("hidden");
       }
@@ -1923,9 +2309,12 @@ const PORTAL_HTML = `<!DOCTYPE html>
         let lastSyncMax = 0;
         let active24h = 0;
         let created7d = 0;
+        const planCounts = { trial: 0, starter: 0, pro: 0, business: 0, vip: 0, lifetime: 0 };
 
         for (const u of users) {
           const st = userState(u, now);
+          const pMeta = getPlanMeta(u.plan_tier, u.expires_at);
+          planCounts[pMeta.id] = (planCounts[pMeta.id] || 0) + 1;
           if (st === "active" || st === "soon") activeCnt++;
           if (st === "soon") soonCnt++;
           if (st === "expired") expiredCnt++;
@@ -1945,6 +2334,27 @@ const PORTAL_HTML = `<!DOCTYPE html>
           if (u.last_seen_at && now - Number(u.last_seen_at) <= 86400) active24h++;
           if (u.created_at && now - Number(u.created_at) <= 7 * 86400) created7d++;
         }
+
+        // Render clickable Plan Distribution Legend Bar
+        const legendEl = $("planLegendBar");
+        if (legendEl) {
+          const allActive = currentPlanFilter === "all" ? " active-filter" : "";
+          const chips = [
+            '<button type="button" class="plan-chip badge-neutral' + allActive + '" data-plan-filter="all"><span>Tất cả gói</span><strong>' + users.length + '</strong></button>'
+          ];
+          for (const pid of PLAN_ORDER) {
+            const m = PLAN_META[pid];
+            const cnt = planCounts[pid] || 0;
+            const act = currentPlanFilter === pid ? " active-filter" : "";
+            chips.push(
+              '<button type="button" class="plan-chip ' + m.badge + act + '" data-plan-filter="' + m.id + '" title="Lọc theo gói ' + esc(m.label) + '">' +
+                m.icon + '<span>' + esc(m.label) + '</span><strong>' + cnt + '</strong>' +
+              '</button>'
+            );
+          }
+          legendEl.innerHTML = chips.join("");
+        }
+        if ($("planFilterSelect")) $("planFilterSelect").value = currentPlanFilter;
 
         const inactiveCnt = expiredCnt + disabledCnt;
 
@@ -1994,17 +2404,23 @@ const PORTAL_HTML = `<!DOCTYPE html>
         const q = searchQuery.trim().toLowerCase();
         const filtered = users.filter((u) => {
           const st = userState(u, now);
+          const pMeta = getPlanMeta(u.plan_tier, u.expires_at);
           if (currentFilter === "active" && st !== "active" && st !== "soon") return false;
           if (currentFilter === "soon" && st !== "soon") return false;
           if (currentFilter === "inactive" && st !== "expired" && st !== "disabled") return false;
           if (currentFilter === "online" && Number(u.open_lease_count || 0) <= 0) return false;
+          if (currentPlanFilter !== "all" && pMeta.id !== currentPlanFilter) return false;
           if (!q) return true;
           return (
             (u.id || "").toLowerCase().includes(q) ||
             (u.name || "").toLowerCase().includes(q) ||
             (u.username || "").toLowerCase().includes(q) ||
             (u.email || "").toLowerCase().includes(q) ||
-            (u.note || "").toLowerCase().includes(q)
+            (u.phone || "").toLowerCase().includes(q) ||
+            (u.company || "").toLowerCase().includes(q) ||
+            (u.note || "").toLowerCase().includes(q) ||
+            pMeta.label.toLowerCase().includes(q) ||
+            pMeta.short.toLowerCase().includes(q)
           );
         });
 
@@ -2035,29 +2451,11 @@ const PORTAL_HTML = `<!DOCTYPE html>
 
         container.innerHTML = filtered
           .map((u) => {
-            const st = userState(u, now);
-            const badgeHtml =
-              st === "disabled"
-                ? '<span class="badge badge-neutral">Đã khóa</span>'
-                : st === "expired"
-                  ? '<span class="badge badge-danger">Hết hạn</span>'
-                  : st === "soon"
-                    ? '<span class="badge badge-warning">Sắp hết hạn</span>'
-                    : '<span class="badge badge-success">Hoạt động</span>';
-
-            let expDetail = "Vĩnh viễn";
-            let expBarHtml = "";
-            if (u.expires_at) {
-              const days = Math.max(0, Math.ceil((u.expires_at - now) / 86400));
-              expDetail =
-                st === "expired"
-                  ? "Hết hạn ngày " + fmtDate(u.expires_at)
-                  : "Còn " + days + " ngày (" + fmtDate(u.expires_at) + ")";
-              const totalSpan = Math.max(86400, Number(u.expires_at) - Number(u.created_at || (u.expires_at - 30 * 86400)));
-              const remPct = Math.max(0, Math.min(100, Math.round(((Number(u.expires_at) - now) / totalSpan) * 100)));
-              const barCls = st === "expired" ? "danger" : st === "soon" ? "warn" : "ok";
-              expBarHtml = '<div class="progress-track"><div class="progress-fill ' + barCls + '" style="width:' + remPct + '%"></div></div>';
-            }
+            const dInfo = getDurationBadgeInfo(u, now);
+            const planBadgeHtml = renderPlanBadge(u.plan_tier, u.expires_at);
+            const durationBadgeHtml = '<span class="badge ' + dInfo.cls + '">' + dInfo.icon + '<span>' + esc(dInfo.label) + '</span></span>';
+            const expBarHtml = '<div class="progress-track"><div class="progress-fill ' + dInfo.barCls + '" style="width:' + dInfo.pct + '%"></div></div>';
+            const rulePillsHtml = renderRulePills(u.rules, false);
 
             const showEmail = u.email && u.email.toLowerCase() !== (u.username || "").toLowerCase();
             const profCount = Number(u.profile_count || 0);
@@ -2084,6 +2482,12 @@ const PORTAL_HTML = `<!DOCTYPE html>
               ? '<div class="mini-pills">' + pills.map((p) => '<span class="mini-pill">' + esc(p) + '</span>').join("") + '</div>'
               : '';
 
+            const devCount = Number(u.device_count || 0);
+            const maxDev = Number(u.max_devices || 0);
+            const devLimitReached = maxDev > 0 && devCount >= maxDev;
+            const devText = maxDev > 0 ? devCount + " / " + maxDev + " thiết bị" : devCount + " thiết bị đăng nhập";
+            const devColor = devLimitReached ? "color:var(--color-danger);" : "";
+
             const leaseHtml = Number(u.open_lease_count || 0) > 0
               ? '<span class="badge badge-success" style="margin-top:2px;"><span class="status-dot"></span>Đang mở ' + Number(u.open_lease_count) + ' hồ sơ</span>'
               : '<span style="font-size:11.5px;color:var(--color-ink-3);">Không có hồ sơ đang mở</span>';
@@ -2093,6 +2497,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
                 '<div>' +
                   '<div class="user-head-line">' +
                     '<button type="button" class="user-name-btn" data-detail-id="' + esc(u.id) + '">' + esc(u.name) + '</button>' +
+                    planBadgeHtml +
                     '<button type="button" class="id-chip" title="Nhấn để sao chép ID" data-copy="' + esc(u.id) + '">' + esc(u.id) + '</button>' +
                   '</div>' +
                   '<div class="ident-line">' +
@@ -2102,6 +2507,12 @@ const PORTAL_HTML = `<!DOCTYPE html>
                     (showEmail
                       ? '<button type="button" class="copy-chip" title="Sao chép email" data-copy="' + esc(u.email) + '">' + esc(u.email) + '</button>'
                       : '') +
+                    (u.phone
+                      ? '<button type="button" class="copy-chip" title="Sao chép SĐT / Zalo" data-copy="' + esc(u.phone) + '">' + ICONS.phone + '<span>' + esc(u.phone) + '</span></button>'
+                      : '') +
+                    (u.company
+                      ? '<button type="button" class="copy-chip" title="Sao chép Công ty / Nhóm" data-copy="' + esc(u.company) + '">' + ICONS.building + '<span>' + esc(u.company) + '</span></button>'
+                      : '') +
                   '</div>' +
                   '<div class="meta-sub">' +
                     '<span>Ngày cấp: ' + esc(fmtDate(u.created_at)) + '</span>' +
@@ -2110,9 +2521,10 @@ const PORTAL_HTML = `<!DOCTYPE html>
                   (u.note ? '<div class="note-text">' + esc(u.note) + '</div>' : '') +
                 '</div>' +
                 '<div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;">' +
-                  badgeHtml +
-                  '<span style="font-size:12px;color:var(--color-ink-2);font-weight:500;">' + esc(expDetail) + '</span>' +
+                  durationBadgeHtml +
+                  '<span style="font-size:11.5px;color:var(--color-ink-2);font-weight:500;">' + esc(dInfo.sub) + '</span>' +
                   expBarHtml +
+                  rulePillsHtml +
                 '</div>' +
                 '<div class="tabular" style="display:flex;flex-direction:column;gap:2px;">' +
                   '<span style="font-weight:700;font-size:13px;">' + esc(quotaStr) + '</span>' +
@@ -2121,7 +2533,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
                   pillsHtml +
                 '</div>' +
                 '<div class="tabular" style="display:flex;flex-direction:column;align-items:flex-start;gap:3px;">' +
-                  '<span style="font-weight:600;font-size:13px;">' + Number(u.device_count || 0) + ' thiết bị đăng nhập</span>' +
+                  '<span style="display:inline-flex;align-items:center;gap:5px;font-weight:600;font-size:13px;' + devColor + '">' + ICONS.monitor + '<span>' + esc(devText) + '</span></span>' +
                   leaseHtml +
                   '<span style="font-size:11.5px;color:var(--color-ink-3);" title="' + esc(fmtDateTime(u.last_sync_at)) + '">Đồng bộ: ' + esc(u.last_sync_at ? fmtRelative(u.last_sync_at) : "Chưa đồng bộ") + '</span>' +
                 '</div>' +
@@ -2201,30 +2613,29 @@ const PORTAL_HTML = `<!DOCTYPE html>
 
         $("modalTitle").textContent = "Chi tiết tài khoản — " + u.name;
 
-        const statusLabel =
-          st === "disabled" ? "Đã khóa" :
-          st === "expired" ? "Hết hạn" :
-          st === "soon" ? "Sắp hết hạn" : "Đang hoạt động";
-        const statusCls =
-          st === "disabled" ? "badge-neutral" :
-          st === "expired" ? "badge-danger" :
-          st === "soon" ? "badge-warning" : "badge-success";
-
+        const dInfo = getDurationBadgeInfo(u, now);
+        const planMeta = getPlanMeta(u.plan_tier, u.expires_at);
         const expText = u.expires_at
-          ? fmtDateTime(u.expires_at) + (st === "expired" ? " (Đã hết hạn)" : " (Còn " + Math.max(0, Math.ceil((u.expires_at - now) / 86400)) + " ngày)")
-          : "Vĩnh viễn";
+          ? fmtDateTime(u.expires_at) + " (" + dInfo.label + ")"
+          : "Vĩnh viễn (Không giới hạn thời gian)";
         const quotaVal = u.max_profiles > 0 ? u.profile_count + " / " + u.max_profiles : String(u.profile_count);
         const quotaSub = u.max_profiles > 0
           ? Math.min(100, Math.round((u.profile_count / u.max_profiles) * 100)) + "% hạn mức đã dùng"
           : "Không giới hạn hồ sơ";
+        const maxDev = Number(u.max_devices || 0);
+        const devVal = maxDev > 0 ? sessions.length + " / " + maxDev : String(sessions.length);
+        const devSub = Number(u.open_lease_count || 0) + " hồ sơ đang mở" + (maxDev > 0 ? " | Tối đa " + maxDev + " máy" : " | Không giới hạn máy");
 
         const headerStrip =
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
-            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-              '<span class="badge ' + statusCls + '">' + statusLabel + '</span>' +
+            '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">' +
+              renderPlanBadge(u.plan_tier, u.expires_at) +
+              '<span class="badge ' + dInfo.cls + '">' + dInfo.icon + '<span>' + esc(dInfo.label) + '</span></span>' +
               '<button type="button" class="copy-chip mono" data-dt-copy="' + esc(u.id) + '">ID: ' + esc(u.id) + '</button>' +
               '<button type="button" class="copy-chip mono" data-dt-copy="' + esc(u.username) + '">@' + esc(u.username) + '</button>' +
               (u.email ? '<button type="button" class="copy-chip" data-dt-copy="' + esc(u.email) + '">' + esc(u.email) + '</button>' : '') +
+              (u.phone ? '<button type="button" class="copy-chip" data-dt-copy="' + esc(u.phone) + '">' + ICONS.phone + '<span>' + esc(u.phone) + '</span></button>' : '') +
+              (u.company ? '<button type="button" class="copy-chip" data-dt-copy="' + esc(u.company) + '">' + ICONS.building + '<span>' + esc(u.company) + '</span></button>' : '') +
             '</div>' +
             '<div style="font-size:12px;color:var(--color-ink-3);">Phiên bản xác thực: <strong class="mono">Epoch #' + Number(u.epoch || 1) + '</strong></div>' +
           '</div>';
@@ -2233,13 +2644,13 @@ const PORTAL_HTML = `<!DOCTYPE html>
           '<div class="grid-4 tabular">' +
             '<div class="detail-kpi"><div class="detail-kpi-label">Hồ sơ đám mây</div><div class="detail-kpi-val">' + esc(quotaVal) + '</div><div class="detail-kpi-sub">' + esc(quotaSub) + '</div></div>' +
             '<div class="detail-kpi"><div class="detail-kpi-label">Dung lượng lưu trữ</div><div class="detail-kpi-val">' + esc(fmtBytes(u.storage_bytes)) + '</div><div class="detail-kpi-sub">Phiên trình duyệt &amp; tiện ích</div></div>' +
-            '<div class="detail-kpi"><div class="detail-kpi-label">Thiết bị &amp; Phiên</div><div class="detail-kpi-val">' + sessions.length + '</div><div class="detail-kpi-sub">' + Number(u.open_lease_count || 0) + ' hồ sơ đang mở</div></div>' +
-            '<div class="detail-kpi"><div class="detail-kpi-label">Thời hạn bản quyền</div><div class="detail-kpi-val" style="font-size:15px;">' + esc(u.expires_at ? fmtDate(u.expires_at) : "Vĩnh viễn") + '</div><div class="detail-kpi-sub">' + esc(u.expires_at ? (st === "expired" ? "Đã hết hạn" : "Còn " + Math.max(0, Math.ceil((u.expires_at - now) / 86400)) + " ngày") : "Không giới hạn thời gian") + '</div></div>' +
+            '<div class="detail-kpi"><div class="detail-kpi-label">Thiết bị &amp; Phiên</div><div class="detail-kpi-val">' + esc(devVal) + '</div><div class="detail-kpi-sub">' + esc(devSub) + '</div></div>' +
+            '<div class="detail-kpi"><div class="detail-kpi-label">Thời hạn bản quyền</div><div class="detail-kpi-val" style="font-size:15px;">' + esc(u.expires_at ? fmtDate(u.expires_at) : "Vĩnh viễn") + '</div><div class="detail-kpi-sub">' + esc(dInfo.label) + '</div><div class="progress-track"><div class="progress-fill ' + dInfo.barCls + '" style="width:' + dInfo.pct + '%"></div></div></div>' +
           '</div>';
 
         const tabBar =
           '<div class="detail-tabs">' +
-            '<button type="button" class="tab-btn ' + (activeTab === "overview" ? "active" : "") + '" data-dt-tab="overview">Tổng quan &amp; Tài nguyên</button>' +
+            '<button type="button" class="tab-btn ' + (activeTab === "overview" ? "active" : "") + '" data-dt-tab="overview">Tổng quan &amp; Quyền hạn</button>' +
             '<button type="button" class="tab-btn ' + (activeTab === "sessions" ? "active" : "") + '" data-dt-tab="sessions">Thiết bị đăng nhập <span class="tab-count">' + sessions.length + '</span></button>' +
             '<button type="button" class="tab-btn ' + (activeTab === "profiles" ? "active" : "") + '" data-dt-tab="profiles">Hồ sơ đám mây <span class="tab-count">' + profiles.length + '</span></button>' +
             '<button type="button" class="tab-btn ' + (activeTab === "assets" ? "active" : "") + '" data-dt-tab="assets">Proxy, Thư mục &amp; Tiện ích <span class="tab-count">' + (proxies.length + folders.length + extensions.length) + '</span></button>' +
@@ -2247,17 +2658,38 @@ const PORTAL_HTML = `<!DOCTYPE html>
 
         let tabContent = "";
         if (activeTab === "overview") {
+          const rulesObj = u.rules || planMeta.rules || {};
+          const ruleMatrixHtml =
+            '<div class="rule-detail-grid">' +
+              RULE_DEFS.map((d) => {
+                const on = rulesObj[d.key] !== false;
+                return (
+                  '<div class="rule-detail-card ' + (on ? ('tone-' + d.tone) : 'is-off') + '" title="' + esc(d.desc) + '">' +
+                    '<span style="display:inline-flex;align-items:center;gap:6px;min-width:0;">' + d.icon + '<span>' + esc(d.label) + '</span></span>' +
+                    '<span class="badge ' + (on ? ('badge-' + d.tone) : 'badge-neutral') + '" style="padding:1px 7px;font-size:10.5px;">' + (on ? 'Bật' : 'Tắt') + '</span>' +
+                  '</div>'
+                );
+              }).join("") +
+            '</div>';
+
           tabContent =
             '<div class="handover-box">' +
               '<div class="handover-line"><span>Tên khách hàng</span><strong>' + esc(u.name) + '</strong></div>' +
+              '<div class="handover-line"><span>Gói bản quyền</span><span>' + renderPlanBadge(u.plan_tier, u.expires_at) + '</span></div>' +
               '<div class="handover-line"><span>Tên đăng nhập</span><strong>' + esc(u.username) + '</strong></div>' +
               '<div class="handover-line"><span>Email đăng nhập</span><strong>' + esc(u.email || "Chưa gán") + '</strong></div>' +
+              '<div class="handover-line"><span>Số điện thoại / Zalo</span><strong>' + esc(u.phone || "Chưa cập nhật") + '</strong></div>' +
+              '<div class="handover-line"><span>Công ty / Nhóm</span><strong>' + esc(u.company || "Chưa cập nhật") + '</strong></div>' +
+              '<div class="handover-line"><span>Giới hạn thiết bị</span><strong>' + esc(maxDev > 0 ? maxDev + " thiết bị đồng thời" : "Không giới hạn") + '</strong></div>' +
               '<div class="handover-line"><span>Ngày cấp tài khoản</span><strong>' + esc(fmtDateTime(u.created_at)) + '</strong></div>' +
+              '<div class="handover-line"><span>Bắt đầu chu kỳ hiện tại</span><strong>' + esc(fmtDateTime(u.started_at || u.created_at)) + '</strong></div>' +
               '<div class="handover-line"><span>Thời hạn Key</span><strong>' + esc(expText) + '</strong></div>' +
               '<div class="handover-line"><span>Hoạt động gần nhất</span><strong>' + esc(u.last_seen_at ? fmtDateTime(u.last_seen_at) + " (" + fmtRelative(u.last_seen_at) + ")" : "Chưa đăng nhập") + '</strong></div>' +
               '<div class="handover-line"><span>Đồng bộ hồ sơ cuối</span><strong>' + esc(u.last_sync_at ? fmtDateTime(u.last_sync_at) + " (" + fmtRelative(u.last_sync_at) + ")" : "Chưa đồng bộ") + '</strong></div>' +
               '<div class="handover-line"><span>Ghi chú quản trị</span><strong>' + esc(u.note || "Không có ghi chú") + '</strong></div>' +
             '</div>' +
+            '<div style="font-size:12.5px;font-weight:700;color:var(--color-ink-2);margin-top:2px;">Quyền hạn tính năng (Rules) của tài khoản</div>' +
+            ruleMatrixHtml +
             '<div style="font-size:12.5px;font-weight:700;color:var(--color-ink-2);margin-top:2px;">Thống kê tài nguyên đã đồng bộ lên đám mây</div>' +
             '<div class="res-grid tabular">' +
               '<div class="res-cell"><span>Hồ sơ</span><strong>' + Number(u.profile_count || 0) + '</strong></div>' +
@@ -2415,24 +2847,33 @@ const PORTAL_HTML = `<!DOCTYPE html>
       function exportUsersCsv() {
         const now = Math.floor(Date.now() / 1000);
         const headers = [
-          "ID", "TenKhachHang", "Username", "Email", "TrangThai", "NgayCap", "HetHan",
-          "HoSoDaDung", "GioiHanHoSo", "DungLuong_MB", "Proxy", "ThuMuc", "TienIch",
+          "ID", "TenKhachHang", "GoiBanQuyen", "Username", "Email", "SoDienThoai", "CongTy",
+          "TrangThai", "NgayCap", "HetHan", "HoSoDaDung", "GioiHanHoSo", "GioiHanThietBi",
+          "QuyenHanRules", "DungLuong_MB", "Proxy", "ThuMuc", "TienIch",
           "ThietBiDangNhap", "HoSoDangMo", "HoatDongCuoi", "GhiChu"
         ];
         const csvEsc = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
         const rows = users.map((u) => {
           const st = userState(u, now);
+          const pMeta = getPlanMeta(u.plan_tier, u.expires_at);
+          const rObj = u.rules || pMeta.rules || {};
+          const enabledRules = RULE_DEFS.filter((d) => rObj[d.key] !== false).map((d) => d.short).join(" | ");
           const stLabel = st === "disabled" ? "Da khoa" : st === "expired" ? "Het han" : st === "soon" ? "Sap het han" : "Hoat dong";
           return [
             u.id,
             u.name,
+            pMeta.label,
             u.username,
             u.email || "",
+            u.phone || "",
+            u.company || "",
             stLabel,
             fmtDateTime(u.created_at),
             u.expires_at ? fmtDateTime(u.expires_at) : "Vinh vien",
             u.profile_count || 0,
             u.max_profiles > 0 ? u.max_profiles : "Khong gioi han",
+            u.max_devices > 0 ? u.max_devices : "Khong gioi han",
+            enabledRules,
             ((Number(u.storage_bytes || 0)) / (1024 * 1024)).toFixed(2),
             u.proxy_count || 0,
             u.folder_count || 0,
@@ -2534,34 +2975,107 @@ const PORTAL_HTML = `<!DOCTYPE html>
         currentSort = e.target.value;
         renderDashboard();
       });
+      if ($("planFilterSelect")) {
+        $("planFilterSelect").addEventListener("change", (e) => {
+          currentPlanFilter = e.target.value || "all";
+          renderDashboard();
+        });
+      }
+      if ($("planLegendBar")) {
+        $("planLegendBar").addEventListener("click", (e) => {
+          const chip = e.target.closest("[data-plan-filter]");
+          if (!chip) return;
+          const next = chip.getAttribute("data-plan-filter") || "all";
+          currentPlanFilter = currentPlanFilter === next && next !== "all" ? "all" : next;
+          renderDashboard();
+        });
+      }
       $("refreshBtn").addEventListener("click", () => loadAllData());
       $("recentActivityBtn").addEventListener("click", openRecentActivityModal);
       $("exportCsvBtn").addEventListener("click", exportUsersCsv);
 
+      function buildPlanPickerHtml(selectedId) {
+        return '<div class="plan-picker-grid" id="planPickerGrid">' +
+          PLAN_ORDER.map((pid) => {
+            const m = PLAN_META[pid];
+            const sub = m.days === "0" ? "Vĩnh viễn" : m.days + " ngày";
+            const sel = pid === selectedId ? " selected" : "";
+            return (
+              '<button type="button" class="plan-opt tone-' + m.tone + sel + '" data-pick-plan="' + m.id + '">' +
+                m.icon +
+                '<span>' + esc(m.label) + '<span class="plan-opt-sub">' + esc(sub) + '</span></span>' +
+              '</button>'
+            );
+          }).join("") +
+        '</div>';
+      }
+
+      function buildRuleTogglesHtml(rulesState) {
+        return '<div class="rule-toggle-grid" id="ruleToggleGrid">' +
+          RULE_DEFS.map((d) => {
+            const on = rulesState[d.key] !== false;
+            return (
+              '<button type="button" class="rule-toggle tone-' + d.tone + (on ? " is-on" : "") + '" data-rule-key="' + d.key + '" title="' + esc(d.desc) + '">' +
+                '<span class="rule-toggle-left">' + d.icon + '<span>' + esc(d.label) + '</span></span>' +
+                '<span class="rule-toggle-state">' + (on ? "Bật" : "Tắt") + '</span>' +
+              '</button>'
+            );
+          }).join("") +
+        '</div>';
+      }
+
+      function syncRuleToggleButtons(rulesState) {
+        const grid = $("ruleToggleGrid");
+        if (!grid) return;
+        grid.querySelectorAll("[data-rule-key]").forEach((btn) => {
+          const key = btn.getAttribute("data-rule-key");
+          const on = rulesState[key] !== false;
+          btn.classList.toggle("is-on", on);
+          const stateEl = btn.querySelector(".rule-toggle-state");
+          if (stateEl) stateEl.textContent = on ? "Bật" : "Tắt";
+        });
+      }
+
       function showHandoverModal(user, password) {
         $("modalTitle").textContent = "Phiếu bàn giao tài khoản / Key";
         setModalError("");
+        const pMeta = getPlanMeta(user.plan_tier, user.expires_at);
         const expWord = user.expires_at ? fmtDate(user.expires_at) : "Vĩnh viễn";
         const quotaWord = user.max_profiles > 0 ? String(user.max_profiles) + " hồ sơ" : "Không giới hạn";
+        const devWord = user.max_devices > 0 ? String(user.max_devices) + " thiết bị" : "Không giới hạn";
+        const rObj = user.rules || pMeta.rules || {};
+        const enabledRuleNames = RULE_DEFS.filter((d) => rObj[d.key] !== false).map((d) => d.label);
         const copyBlock = [
           "LPBrowser — " + user.name,
+          "Gói bản quyền: " + pMeta.label,
           ...(user.username ? ["Tên đăng nhập: " + user.username] : []),
           ...(user.email ? ["Email đăng nhập: " + user.email] : []),
+          ...(user.phone ? ["SĐT / Zalo: " + user.phone] : []),
+          ...(user.company ? ["Công ty / Nhóm: " + user.company] : []),
           "Mã Key / Mật khẩu: " + password,
           "Thời hạn sử dụng: " + expWord,
           "Giới hạn hồ sơ: " + quotaWord,
+          "Giới hạn thiết bị: " + devWord,
+          "Quyền hạn tính năng: " + (enabledRuleNames.length ? enabledRuleNames.join(", ") : "Cơ bản"),
         ].join("\\n");
 
         $("modalBody").innerHTML =
           '<div class="handover-box">' +
             '<div class="handover-line"><span>Khách hàng</span><strong>' + esc(user.name) + '</strong></div>' +
+            '<div class="handover-line"><span>Gói bản quyền</span><span>' + renderPlanBadge(user.plan_tier, user.expires_at) + '</span></div>' +
             (user.username ? '<div class="handover-line"><span>Tên đăng nhập</span><strong>' + esc(user.username) + '</strong></div>' : '') +
             (user.email ? '<div class="handover-line"><span>Email đăng nhập</span><strong>' + esc(user.email) + '</strong></div>' : '') +
+            (user.phone ? '<div class="handover-line"><span>SĐT / Zalo</span><strong>' + esc(user.phone) + '</strong></div>' : '') +
+            (user.company ? '<div class="handover-line"><span>Công ty / Nhóm</span><strong>' + esc(user.company) + '</strong></div>' : '') +
             '<div class="handover-line"><span>Mã Key / Mật khẩu</span><strong>' + esc(password) + '</strong></div>' +
             '<div class="handover-line"><span>Thời hạn sử dụng</span><strong>' + esc(expWord) + '</strong></div>' +
             '<div class="handover-line"><span>Giới hạn hồ sơ</span><strong>' + esc(quotaWord) + '</strong></div>' +
+            '<div class="handover-line"><span>Giới hạn thiết bị</span><strong>' + esc(devWord) + '</strong></div>' +
           '</div>' +
-          '<p class="field-hint" style="margin:0;">Gửi thông tin này cho khách hàng. Ứng dụng LPBrowser tự động kết nối máy chủ mặc định, người dùng có thể đăng nhập bằng Tên đăng nhập hoặc Email.</p>';
+          '<div><div style="font-size:12px;font-weight:600;color:var(--color-ink-2);margin-bottom:4px;">Quyền hạn tính năng (Rules)</div>' +
+            renderRulePills(user.rules, true) +
+          '</div>' +
+          '<p class="field-hint" style="margin:0;">Gửi thông tin này cho khách hàng. Ứng dụng LPBrowser tự động kết nối máy chủ https://brower.phamlam.io.vn, người dùng có thể đăng nhập bằng Tên đăng nhập hoặc Email.</p>';
 
         $("modalFoot").innerHTML =
           '<button id="copySlipBtn" type="button" class="btn btn-primary">Sao chép phiếu bàn giao</button>' +
@@ -2576,7 +3090,13 @@ const PORTAL_HTML = `<!DOCTYPE html>
         $("modalTitle").textContent = "Cấp tài khoản & Key sử dụng mới";
         setModalError("");
         const initialKey = generateSoftwareKey();
+        let selectedPlan = "starter";
+        let rulesState = Object.assign({}, PLAN_META[selectedPlan].rules);
+
         $("modalBody").innerHTML =
+          '<div class="field"><label>Gói bản quyền (License Plan)</label>' +
+            buildPlanPickerHtml(selectedPlan) +
+          '</div>' +
           '<div class="field"><label>Tên khách hàng / người dùng</label>' +
             '<input id="mName" class="input" type="text" placeholder="Ví dụ: Khách hàng VIP 01" /></div>' +
           '<div class="grid-2">' +
@@ -2585,33 +3105,69 @@ const PORTAL_HTML = `<!DOCTYPE html>
             '<div class="field"><label>Email đăng nhập</label>' +
               '<input id="mEmail" class="input" type="email" placeholder="khachhang@gmail.com" /></div>' +
           '</div>' +
+          '<div class="grid-2">' +
+            '<div class="field"><label>Số điện thoại / Zalo</label>' +
+              '<input id="mPhone" class="input" type="text" placeholder="Ví dụ: 0912 345 678" /></div>' +
+            '<div class="field"><label>Công ty / Nhóm làm việc</label>' +
+              '<input id="mCompany" class="input" type="text" placeholder="Ví dụ: Team Ads HN" /></div>' +
+          '</div>' +
           '<div class="key-row">' +
             '<div class="field"><label>Mã Key / Mật khẩu</label>' +
               '<input id="mPass" class="input mono" type="text" value="' + esc(initialKey) + '" /></div>' +
             '<button id="mGenKey" type="button" class="btn btn-outline">Đổi Key</button>' +
           '</div>' +
-          '<div class="grid-2">' +
+          '<div class="grid-3">' +
             '<div class="field"><label>Thời hạn sử dụng</label>' +
               '<select id="mDur" class="select">' +
-                '<option value="30">30 ngày</option>' +
+                '<option value="1">1 ngày (24 giờ)</option>' +
                 '<option value="7">7 ngày</option>' +
+                '<option value="30" selected>30 ngày</option>' +
                 '<option value="90">90 ngày</option>' +
                 '<option value="180">180 ngày</option>' +
                 '<option value="365">365 ngày</option>' +
                 '<option value="0">Vĩnh viễn</option>' +
-                '<option value="custom">Tùy chỉnh số ngày</option>' +
+                '<option value="custom">Tùy chỉnh…</option>' +
               '</select></div>' +
-            '<div class="field"><label>Giới hạn hồ sơ (0 = Không giới hạn)</label>' +
-              '<input id="mQuota" class="input" type="number" min="0" value="0" /></div>' +
+            '<div class="field"><label>Giới hạn hồ sơ (0=∞)</label>' +
+              '<input id="mQuota" class="input" type="number" min="0" value="' + PLAN_META[selectedPlan].quota + '" /></div>' +
+            '<div class="field"><label>Giới hạn máy (0=∞)</label>' +
+              '<input id="mDevices" class="input" type="number" min="0" value="' + PLAN_META[selectedPlan].devices + '" /></div>' +
           '</div>' +
           '<div id="mCustomWrap" class="field hidden"><label>Số ngày sử dụng tùy chỉnh</label>' +
             '<input id="mCustomDays" class="input" type="number" min="1" value="30" /></div>' +
+          '<div class="field"><label>Quyền hạn &amp; Rules tài khoản</label>' +
+            buildRuleTogglesHtml(rulesState) +
+          '</div>' +
           '<div class="field"><label>Ghi chú gói cước / liên hệ</label>' +
-            '<input id="mNote" class="input" type="text" placeholder="Ví dụ: Gói Pro 1 tháng - Zalo 09xx…" /></div>';
+            '<input id="mNote" class="input" type="text" placeholder="Ví dụ: Thanh toán chuyển khoản ngày hôm nay…" /></div>';
 
         $("modalFoot").innerHTML =
           '<button id="mCancel" type="button" class="btn btn-ghost">Hủy</button>' +
           '<button id="mSubmit" type="button" class="btn btn-primary">Cấp tài khoản</button>';
+
+        $("planPickerGrid").addEventListener("click", (e) => {
+          const btn = e.target.closest("[data-pick-plan]");
+          if (!btn) return;
+          selectedPlan = btn.getAttribute("data-pick-plan");
+          const m = PLAN_META[selectedPlan];
+          $("planPickerGrid").querySelectorAll("[data-pick-plan]").forEach((b) => {
+            b.classList.toggle("selected", b.getAttribute("data-pick-plan") === selectedPlan);
+          });
+          $("mDur").value = m.days;
+          $("mCustomWrap").classList.add("hidden");
+          $("mQuota").value = String(m.quota);
+          $("mDevices").value = String(m.devices);
+          rulesState = Object.assign({}, m.rules);
+          syncRuleToggleButtons(rulesState);
+        });
+
+        $("ruleToggleGrid").addEventListener("click", (e) => {
+          const btn = e.target.closest("[data-rule-key]");
+          if (!btn) return;
+          const key = btn.getAttribute("data-rule-key");
+          rulesState[key] = !(rulesState[key] !== false);
+          syncRuleToggleButtons(rulesState);
+        });
 
         let userEdited = false;
         $("mUser").oninput = () => { userEdited = true; };
@@ -2630,9 +3186,12 @@ const PORTAL_HTML = `<!DOCTYPE html>
           const name = $("mName").value.trim();
           const username = $("mUser").value.trim();
           const email = $("mEmail").value.trim();
+          const phone = $("mPhone").value.trim();
+          const company = $("mCompany").value.trim();
           const password = $("mPass").value;
           const dur = $("mDur").value;
           const quota = Math.max(0, parseInt($("mQuota").value || "0", 10) || 0);
+          const maxDevices = Math.max(0, parseInt($("mDevices").value || "0", 10) || 0);
           const note = $("mNote").value.trim();
 
           if (!username && !email) {
@@ -2653,9 +3212,14 @@ const PORTAL_HTML = `<!DOCTYPE html>
             name: name || username || email,
             username: username || undefined,
             email: email || undefined,
+            phone,
+            company,
+            plan_tier: selectedPlan,
+            rules: rulesState,
             password,
             expires_at: expiresAt,
             max_profiles: quota,
+            max_devices: maxDevices,
             note,
           });
           $("mSubmit").disabled = false;
@@ -2675,7 +3239,13 @@ const PORTAL_HTML = `<!DOCTYPE html>
       function openEditModal(u) {
         $("modalTitle").textContent = "Quản lý tài khoản — " + u.name;
         setModalError("");
+        let selectedPlan = getPlanMeta(u.plan_tier, u.expires_at).id;
+        let rulesState = Object.assign({}, PLAN_META[selectedPlan].rules, u.rules || {});
+
         $("modalBody").innerHTML =
+          '<div class="field"><label>Gói bản quyền (License Plan)</label>' +
+            buildPlanPickerHtml(selectedPlan) +
+          '</div>' +
           '<div class="field"><label>Tên khách hàng / người dùng</label>' +
             '<input id="eName" class="input" type="text" value="' + esc(u.name) + '" /></div>' +
           '<div class="grid-2">' +
@@ -2685,22 +3255,37 @@ const PORTAL_HTML = `<!DOCTYPE html>
               '<input id="eEmail" class="input" type="email" value="' + esc(u.email || "") + '" placeholder="khachhang@gmail.com" /></div>' +
           '</div>' +
           '<div class="grid-2">' +
-            '<div class="field"><label>Gia hạn thời gian sử dụng</label>' +
+            '<div class="field"><label>Số điện thoại / Zalo</label>' +
+              '<input id="ePhone" class="input" type="text" value="' + esc(u.phone || "") + '" placeholder="Ví dụ: 0912 345 678" /></div>' +
+            '<div class="field"><label>Công ty / Nhóm làm việc</label>' +
+              '<input id="eCompany" class="input" type="text" value="' + esc(u.company || "") + '" placeholder="Ví dụ: Team Ads HN" /></div>' +
+          '</div>' +
+          '<div class="grid-3">' +
+            '<div class="field"><label>Gia hạn thời gian</label>' +
               '<select id="eRenew" class="select">' +
                 '<option value="keep">Giữ nguyên (' + esc(u.expires_at ? fmtDate(u.expires_at) : "Vĩnh viễn") + ')</option>' +
-                '<option value="+7">Gia hạn thêm +7 ngày</option>' +
-                '<option value="+30">Gia hạn thêm +30 ngày</option>' +
-                '<option value="+90">Gia hạn thêm +90 ngày</option>' +
-                '<option value="+180">Gia hạn thêm +180 ngày</option>' +
-                '<option value="+365">Gia hạn thêm +365 ngày</option>' +
-                '<option value="custom">Cộng thêm số ngày tùy chỉnh</option>' +
-                '<option value="lifetime">Chuyển sang Vĩnh viễn</option>' +
+                '<option value="+7">Cộng +7 ngày</option>' +
+                '<option value="+30">Cộng +30 ngày</option>' +
+                '<option value="+90">Cộng +90 ngày</option>' +
+                '<option value="+180">Cộng +180 ngày</option>' +
+                '<option value="+365">Cộng +365 ngày</option>' +
+                '<option value="custom">Cộng tùy chỉnh…</option>' +
+                '<option value="lifetime">Chuyển Vĩnh viễn</option>' +
               '</select></div>' +
-            '<div class="field"><label>Giới hạn hồ sơ (0 = Không giới hạn)</label>' +
+            '<div class="field"><label>Giới hạn hồ sơ (0=∞)</label>' +
               '<input id="eQuota" class="input" type="number" min="0" value="' + Number(u.max_profiles || 0) + '" /></div>' +
+            '<div class="field"><label>Giới hạn máy (0=∞)</label>' +
+              '<input id="eDevices" class="input" type="number" min="0" value="' + Number(u.max_devices || 0) + '" /></div>' +
           '</div>' +
           '<div id="eCustomWrap" class="field hidden"><label>Số ngày gia hạn thêm</label>' +
             '<input id="eCustomDays" class="input" type="number" min="1" value="30" /></div>' +
+          '<div class="field">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+              '<label style="margin:0;">Quyền hạn &amp; Rules tài khoản</label>' +
+              '<button id="eApplyPlanDefaults" type="button" class="btn btn-soft btn-xs">Áp dụng mặc định gói đang chọn</button>' +
+            '</div>' +
+            buildRuleTogglesHtml(rulesState) +
+          '</div>' +
           '<div class="key-row">' +
             '<div class="field"><label>Cấp lại Key / Mật khẩu mới (để trống nếu giữ nguyên)</label>' +
               '<input id="ePass" class="input mono" type="text" placeholder="Giữ nguyên mật khẩu hiện tại…" /></div>' +
@@ -2716,6 +3301,32 @@ const PORTAL_HTML = `<!DOCTYPE html>
           '<button id="eCancel" type="button" class="btn btn-ghost">Hủy</button>' +
           '<button id="eSubmit" type="button" class="btn btn-primary">Lưu thay đổi</button>';
 
+        $("planPickerGrid").addEventListener("click", (e) => {
+          const btn = e.target.closest("[data-pick-plan]");
+          if (!btn) return;
+          selectedPlan = btn.getAttribute("data-pick-plan");
+          $("planPickerGrid").querySelectorAll("[data-pick-plan]").forEach((b) => {
+            b.classList.toggle("selected", b.getAttribute("data-pick-plan") === selectedPlan);
+          });
+        });
+
+        $("eApplyPlanDefaults").onclick = () => {
+          const m = PLAN_META[selectedPlan];
+          $("eQuota").value = String(m.quota);
+          $("eDevices").value = String(m.devices);
+          rulesState = Object.assign({}, m.rules);
+          syncRuleToggleButtons(rulesState);
+          showToast("Đã áp dụng thông số mặc định của gói " + m.label);
+        };
+
+        $("ruleToggleGrid").addEventListener("click", (e) => {
+          const btn = e.target.closest("[data-rule-key]");
+          if (!btn) return;
+          const key = btn.getAttribute("data-rule-key");
+          rulesState[key] = !(rulesState[key] !== false);
+          syncRuleToggleButtons(rulesState);
+        });
+
         $("eGenKey").onclick = () => { $("ePass").value = generateSoftwareKey(); };
         $("eRenew").onchange = (e) => {
           $("eCustomWrap").classList.toggle("hidden", e.target.value !== "custom");
@@ -2726,7 +3337,12 @@ const PORTAL_HTML = `<!DOCTYPE html>
             name: $("eName").value.trim() || u.name,
             username: $("eUser").value.trim() || u.username,
             email: $("eEmail").value.trim(),
+            phone: $("ePhone").value.trim(),
+            company: $("eCompany").value.trim(),
+            plan_tier: selectedPlan,
+            rules: rulesState,
             max_profiles: Math.max(0, parseInt($("eQuota").value || "0", 10) || 0),
+            max_devices: Math.max(0, parseInt($("eDevices").value || "0", 10) || 0),
             note: $("eNote").value.trim(),
             revoke_sessions: $("eRevoke").checked,
           };
