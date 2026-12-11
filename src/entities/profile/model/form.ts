@@ -168,11 +168,16 @@ export function toStored(f: ProfileForm, lib: FingerprintEntry | null, prev?: an
   else delete base.ui_language;
   base.webrtc = f.webrtc;
 
+  // An unchanged language keeps the lists it was saved with: re-deriving them by today's rule (#214) would change the fingerprint.
+  const was = prev?.navigator;
+  const same = f.language !== AUTO_LANG && was?.language === f.language;
+  const accept = same && typeof was.accept_language === "string" && was.accept_language ? was.accept_language : deriveAcceptLanguage(f.language);
+  const languages = same && Array.isArray(was.languages) && was.languages.length > 0 ? was.languages : deriveLanguagesArray(f.language);
   base.navigator = {
     ...(base.navigator || {}),
     language: f.language,
-    accept_language: f.language === AUTO_LANG ? null : deriveAcceptLanguage(f.language),
-    languages: f.language === AUTO_LANG ? null : deriveLanguagesArray(f.language),
+    accept_language: f.language === AUTO_LANG ? null : accept,
+    languages: f.language === AUTO_LANG ? null : languages,
     user_agent: f.user_agent,
     hardware_concurrency: f.hardware_concurrency,
     device_memory: f.device_memory,

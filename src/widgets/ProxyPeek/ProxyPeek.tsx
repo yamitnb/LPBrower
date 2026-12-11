@@ -8,7 +8,7 @@ import { explainError } from "../../shared/lib/errors";
 import { fmtTs } from "../../shared/lib/utils";
 import { focusProxyRow } from "../../shared/lib/focusRow";
 import { useT } from "../../shared/i18n";
-import { proxyHistory, proxyStatus, useProxy, type ProxyEntry, type ProxyTestSnapshot } from "../../entities/proxy";
+import { proxyHistory, proxyStatus, SecureBadge, udpIpv6Only, useProxy, type ProxyEntry, type ProxyTestSnapshot } from "../../entities/proxy";
 import { useProfileUi } from "../../entities/profile";
 import { onProxy, teamRefusal, useRightsChange } from "../../entities/space";
 import { capOf, command, menuItemsFor } from "../../features/commands";
@@ -188,13 +188,19 @@ function Result({ proxy, snap }: { proxy: ProxyEntry; snap: ProxyTestSnapshot })
         <Badge color={status === "ok" ? "success" : "error"} size="small">
           {snap.tcp_ms != null ? t("proxyPeek.tcpOk", { ms: snap.tcp_ms }) : t("proxyPeek.tcpFailed")}
         </Badge>
-        {proxy.kind === "socks5" && (
-          <Tooltip content={snap.udp_error ?? ""}>
+        {/* An HTTPS proxy's UDP goes inside TLS: shown once its test tried it. */}
+        {(proxy.kind === "socks5" || proxy.kind === "http" || snap.udp_ms != null || snap.udp_error != null) && (
+          <Tooltip content={udpIpv6Only(snap) ? t("proxyPeek.udpIpv6Hint") : (snap.udp_error ?? "")}>
             <Badge color={snap.udp_ms != null ? "success" : "error"} size="small">
-              {snap.udp_ms != null ? t("proxyPeek.udpOk", { ms: snap.udp_ms }) : t("proxyPeek.udpFailed")}
+              {snap.udp_ms == null
+                ? t("proxyPeek.udpFailed")
+                : udpIpv6Only(snap)
+                  ? t("proxyPeek.udpIpv6", { ms: snap.udp_ms })
+                  : t("proxyPeek.udpOk", { ms: snap.udp_ms })}
             </Badge>
           </Tooltip>
         )}
+        {snap.tls_ms != null && <SecureBadge />}
         <span className="text-secondary text-text-soft-400">{fmtTs(snap.last_seen)}</span>
       </div>
       {snap.geo_error && (

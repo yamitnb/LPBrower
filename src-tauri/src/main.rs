@@ -6,5 +6,7 @@ fn main() {
     if let Some(code) = lpbrowser_launcher_lib::reap_if_asked() {
         std::process::exit(code);
     }
+    #[cfg(target_os = "linux")]
+    lpbrowser_launcher_lib::init_x11_threads();
     lpbrowser_launcher_lib::run()
 }

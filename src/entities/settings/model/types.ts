@@ -2,6 +2,18 @@ export type Settings = {
   browser_path: string | null;
   theme: string;
   geo_checker?: string | null;
+  /** #157: an own geo service (http/https), asked before the built-in ones. */
+  geo_custom_url?: string | null;
+  /** #157: host[:port] a proxy test connects to (example.com:443 when empty). */
+  probe_host?: string | null;
+  /** #157: host[:port] of the STUN server for the UDP test (Google's when empty). */
+  stun_server?: string | null;
+  /** TLS to an HTTP proxy that takes it: asked at each start (none), always, or never. */
+  proxy_tls?: "ask" | "tls" | "plain" | null;
+  /** #162: the shortcut for the in-browser "Change IP" ("Ctrl+Shift+U"); none, the button alone. */
+  change_ip_hotkey?: string | null;
+  /** The shortcut that types the clipboard like "Human Type"; null, the usual one; "", none. */
+  human_type_hotkey?: string | null;
   screen_resolution_mode?: string | null;
   api_enabled?: boolean;
   api_port?: number;
@@ -11,6 +23,8 @@ export type Settings = {
   helper_triggers?: string[];
   /** Profile's camera is ShardBrowser's rather than the machine's. */
   camera_enabled?: boolean;
+  /** Windows start without the engine's idle extras (`--shardx-lean`). */
+  lean_windows?: boolean;
   /** The profile's name in the address bar and the window title. */
   show_profile_name?: boolean;
   /** A password can be set on a profile (#127); off by default. Protected ones stay so when it goes off. */

@@ -468,10 +468,24 @@ fn opens_a_shut_door(arg: &str) -> bool {
         )
 }
 
+/// How a start shows itself: a window (lean or not), headless, or light headless.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    pub headless: bool,
+    /// Light headless (`--shardx-light`); only with `headless`.
+    pub light: bool,
+    /// A window without the engine's idle extras; None follows the setting.
+    pub lean: Option<bool>,
+}
+
 /// How the browser is started, beyond what its profile says.
 struct LaunchOpts<'a> {
     enable_cdp: bool,
     headless: bool,
+    /// Light headless: the whole browser in one process (`--shardx-light`).
+    light: bool,
+    /// A window without the engine's idle extras; None follows the setting.
+    lean: Option<bool>,
     sync_group: Option<&'a str>,
     bus_port: u16,
     bus_token: &'a str,
@@ -479,7 +493,36 @@ struct LaunchOpts<'a> {
     space: Option<&'a crate::space::Ticket>,
     /// A protected profile's password (#127).
     password: Option<&'a str>,
+    /// TLS to an HTTP proxy that takes it: asked, answered, or no one to ask.
+    proxy_tls: ProxyTls,
 }
+
+/// How a start treats an HTTP proxy that works with TLS and without (Settings "TLS for HTTP proxies").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ProxyTls {
+    /// No one to ask (API, SDK, schedule, automation): "ask" means TLS.
+    #[default]
+    Unattended,
+    /// From the interface: "ask" stops the start with [`PROXY_TLS_ASK`] for its dialog.
+    Interactive,
+    /// The person's answer in that dialog.
+    Tls,
+    Plain,
+}
+
+impl ProxyTls {
+    /// The interface's answer: "tls", "plain", or none yet.
+    pub fn from_answer(answer: Option<&str>) -> ProxyTls {
+        match answer {
+            Some("tls") => ProxyTls::Tls,
+            Some("plain") => ProxyTls::Plain,
+            _ => ProxyTls::Interactive,
+        }
+    }
+}
+
+/// The start stopped to ask; what was probed is kept for the answer's start.
+pub const PROXY_TLS_ASK: &str = "the proxy works with TLS and without: choose how to start the profile";
 
 /// A run's start: with debugging, in the space the run started in. In a team
 /// that asks Start and Cookies of the profile.
@@ -490,7 +533,7 @@ pub async fn launch_for_run(
     bus_port: u16,
     bus_token: &str,
 ) -> Result<LaunchOutcome> {
-    let opts = LaunchOpts { enable_cdp: true, headless: false, sync_group: None, bus_port, bus_token, space: Some(space), password: None };
+    let opts = LaunchOpts { enable_cdp: true, headless: false, light: false, lean: None, sync_group: None, bus_port, bus_token, space: Some(space), password: None, proxy_tls: ProxyTls::Unattended };
     launch_using(resolve_binary, profile_id, &opts).await
 }
 
@@ -504,12 +547,14 @@ pub async fn launch_profile(profile_id: &str, enable_cdp: bool, headless: bool) 
 pub async fn launch_profile_unlocked(
     profile_id: &str,
     enable_cdp: bool,
-    headless: bool,
+    look: Look,
     bus_port: u16,
     bus_token: &str,
     password: Option<&str>,
+    proxy_tls: ProxyTls,
 ) -> Result<LaunchOutcome> {
-    let opts = LaunchOpts { enable_cdp, headless, sync_group: None, bus_port, bus_token, space: None, password };
+    let (headless, light, lean) = (look.headless, look.light, look.lean);
+    let opts = LaunchOpts { enable_cdp, headless, light, lean, sync_group: None, bus_port, bus_token, space: None, password, proxy_tls };
     launch_using(resolve_binary, profile_id, &opts).await
 }
 
@@ -523,12 +568,35 @@ pub async fn launch_profile_synced(
     bus_port: u16,
     bus_token: &str,
 ) -> Result<LaunchOutcome> {
-    let opts = LaunchOpts { enable_cdp, headless, sync_group, bus_port, bus_token, space: None, password: None };
+    launch_profile_synced_as(profile_id, enable_cdp, headless, sync_group, bus_port, bus_token, ProxyTls::Unattended).await
+}
+
+/// As `launch_profile_synced`, with the interface's answer about TLS to the proxy.
+pub async fn launch_profile_synced_as(
+    profile_id: &str,
+    enable_cdp: bool,
+    headless: bool,
+    sync_group: Option<&str>,
+    bus_port: u16,
+    bus_token: &str,
+    proxy_tls: ProxyTls,
+) -> Result<LaunchOutcome> {
+    let opts = LaunchOpts { enable_cdp, headless, light: false, lean: None, sync_group, bus_port, bus_token, space: None, password: None, proxy_tls };
     launch_using(resolve_binary, profile_id, &opts).await
 }
 
 /// The launch, with the engine found by `binary` (tests hand in their own).
+/// On the heap: the body's future is a few hundred KB, and Tauri builds an async command's
+/// future on the main thread, which Windows gives 1 MB — 2.1.7 overflowed it on every Start.
 async fn launch_using(
+    binary: impl FnOnce() -> Result<PathBuf>,
+    profile_id: &str,
+    opts: &LaunchOpts<'_>,
+) -> Result<LaunchOutcome> {
+    Box::pin(launch_using_inner(binary, profile_id, opts)).await
+}
+
+async fn launch_using_inner(
     binary: impl FnOnce() -> Result<PathBuf>,
     profile_id: &str,
     opts: &LaunchOpts<'_>,
@@ -561,6 +629,10 @@ async fn launch_using(
     // state, and the second displaces the first in the tracker, leaving it unstoppable.
     // Held to the return, so a second start meanwhile is refused too.
     let _one = Starting::claim(profile_id)?;
+    // Asked before a team's or a synced profile's session is opened under its lease.
+    if opts.proxy_tls == ProxyTls::Interactive && asks_proxy_tls(&[profile_id.to_string()]).await {
+        anyhow::bail!("{PROXY_TLS_ASK}");
+    }
     // The passes first: a profile this door may not start is not there, engine or not.
     let mut _held = None;
     let (bin, input) = match crate::team::active_team() {
@@ -624,7 +696,7 @@ async fn team_input(team: &str, start: &Granted<Start>, cdp: Option<&Granted<Coo
 /// A launch with an engine of the test's own.
 #[cfg(test)]
 pub(crate) async fn launch_with(engine: PathBuf, profile_id: &str, enable_cdp: bool) -> Result<LaunchOutcome> {
-    let opts = LaunchOpts { enable_cdp, headless: false, sync_group: None, bus_port: 0, bus_token: "", space: None, password: None };
+    let opts = LaunchOpts { enable_cdp, headless: false, light: false, lean: None, sync_group: None, bus_port: 0, bus_token: "", space: None, password: None, proxy_tls: ProxyTls::Unattended };
     launch_using(|| Ok(engine), profile_id, &opts).await
 }
 
@@ -639,6 +711,11 @@ struct Ready<'a> {
     /// The profile as the engine reads it: no `_meta`, "auto" resolved.
     raw: &'a serde_json::Map<String, serde_json::Value>,
     proxy_udp_ok: bool,
+    /// QUIC takes a relay of either family; WebRTC (`proxy_udp_ok`) needs IPv4 (#179).
+    proxy_quic_ok: bool,
+    /// TLS to the proxy (`https://`), and the switches that go with it.
+    proxy_tls: bool,
+    proxy_tls_args: &'a [String],
     proxy_public_ip: Option<&'a str>,
     /// Pre-warmed local `http://127.0.0.1:<port>` tunnel URL when active.
     proxy_override: Option<&'a str>,
@@ -650,10 +727,254 @@ struct Ready<'a> {
     x11: bool,
     /// The engine loads --load-extension under Enhanced Safe Browsing too (patch 0092).
     ext_alone: bool,
+    /// #162: the proxy this profile runs on has a change-IP link.
+    change_ip: bool,
+}
+
+/// How a start goes out through its proxy: TLS to it, and what UDP carries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Route {
+    tls: bool,
+    quic: bool,
+    webrtc: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum TlsChoice {
+    Tls,
+    Plain,
+    Ask,
+}
+
+/// CONTRACT §4: only TLS works — TLS; TLS failed — without; both under "ask" — asked if someone can answer.
+fn decide_tls(mode: proxy::tls::Mode, pick: ProxyTls, tls_ok: bool, plain_ok: bool) -> TlsChoice {
+    use proxy::tls::Mode;
+    if !tls_ok {
+        return TlsChoice::Plain;
+    }
+    // Only TLS works: no question, and a batch's "without TLS" was not about this one.
+    if !plain_ok && mode == Mode::Ask {
+        return TlsChoice::Tls;
+    }
+    match (pick, mode) {
+        (ProxyTls::Tls, _) => TlsChoice::Tls,
+        (ProxyTls::Plain, _) | (_, Mode::Plain) => TlsChoice::Plain,
+        (_, Mode::Tls) => TlsChoice::Tls,
+        (ProxyTls::Interactive, Mode::Ask) => TlsChoice::Ask,
+        (ProxyTls::Unattended, Mode::Ask) => TlsChoice::Tls,
+    }
+}
+
+/// What was probed when a start stopped to ask: (UDP without TLS, UDP inside TLS), for the answer's start.
+static ASKED: std::sync::Mutex<Option<std::collections::HashMap<String, (std::time::Instant, Route, Route)>>> = std::sync::Mutex::new(None);
+const ASKED_FOR: std::time::Duration = std::time::Duration::from_secs(120);
+/// A route decided by the check before the session opened, for the start that follows at once.
+static DECIDED: std::sync::Mutex<Option<std::collections::HashMap<String, (std::time::Instant, Route)>>> = std::sync::Mutex::new(None);
+const DECIDED_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+fn asked_key(profile_id: &str, p: &proxy::ProxyEntry) -> String {
+    format!("{profile_id}\n{}", p.to_proxy_server_arg())
+}
+
+/// The relay's (QUIC, WebRTC) from a probe, or the last test's when it failed.
+fn udp_gate(p: &proxy::ProxyEntry, via: &str, probed: std::result::Result<proxy::UdpReach, String>, cached: proxy::UdpReach) -> (bool, bool) {
+    match probed {
+        Ok(r) => {
+            eprintln!("[launcher] UDP relay OK {via} ({} ms, {}) for proxy {}", r.ms().unwrap_or(0), r.families().join("+"), p.host);
+            (r.quic(), r.webrtc())
+        }
+        Err(e) => {
+            eprintln!("[launcher] UDP probe {via} failed for proxy {} ({e}); cached={:?}", p.host, cached.families());
+            (cached.quic(), cached.webrtc())
+        }
+    }
+}
+
+async fn proxy_route(p: &proxy::ProxyEntry, profile_id: &str, pick: ProxyTls) -> Result<Route> {
+    match p.kind {
+        proxy::ProxyKind::Socks5 => {
+            let (quic, webrtc) = socks5_gate(p).await;
+            Ok(Route { tls: false, quic, webrtc })
+        }
+        // Its own scheme is TLS: UDP by bind inside it.
+        proxy::ProxyKind::Https => {
+            let cached = proxy::latest_test(&p.id).map(|s| s.tls_udp_reach()).unwrap_or_default();
+            let probed = match proxy::tls::probe(p, Some(false)).await {
+                Ok(t) => t.udp.unwrap_or_else(|| Err(anyhow::anyhow!("not asked"))).map_err(|e| format!("{e:#}")),
+                Err(e) => Err(format!("{e:#}")),
+            };
+            let (quic, webrtc) = udp_gate(p, "inside TLS", probed, cached);
+            Ok(Route { tls: true, quic, webrtc })
+        }
+        proxy::ProxyKind::Http => http_route(p, profile_id, pick).await,
+    }
+}
+
+/// Whether the engine that would start checks the ShardX proxy roots; an older one refuses TLS to the proxy.
+pub async fn engine_takes_proxy_tls() -> bool {
+    // The path here (settings belong to this thread's root), the read of the engine off it.
+    let Ok(bin) = resolve_binary() else { return false };
+    tokio::task::spawn_blocking(move || crate::runtime::engine_checks_proxy_roots(&bin)).await.unwrap_or(false)
+}
+
+/// An HTTP proxy: UDP without TLS, and the TLS check with UDP inside, side by side; then the setting decides.
+async fn http_route(p: &proxy::ProxyEntry, profile_id: &str, pick: ProxyTls) -> Result<Route> {
+    use proxy::tls::Mode;
+    // An older engine goes without TLS, and nobody is asked.
+    let pick = if engine_takes_proxy_tls().await { pick } else { ProxyTls::Plain };
+    let key = asked_key(profile_id, p);
+    if matches!(pick, ProxyTls::Tls | ProxyTls::Plain) {
+        let hit = ASKED.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|m| m.remove(&key));
+        if let Some((_, plain, tls)) = hit.filter(|h| h.0.elapsed() < ASKED_FOR) {
+            return Ok(if pick == ProxyTls::Tls { tls } else { plain });
+        }
+    } else {
+        let hit = DECIDED.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|m| m.remove(&key));
+        if let Some((_, route)) = hit.filter(|h| h.0.elapsed() < DECIDED_FOR) {
+            return Ok(route);
+        }
+    }
+    let mode = if pick == ProxyTls::Plain { Mode::Plain } else { proxy::tls::mode() };
+    let want_tls = pick == ProxyTls::Tls || (pick != ProxyTls::Plain && mode != Mode::Plain);
+    let want_plain = mode == Mode::Ask && pick != ProxyTls::Tls;
+    let (udp, tls, plain) = tokio::join!(
+        proxy::probe_udp_reach(p, false),
+        async { if want_tls { Some(proxy::tls::probe(p, Some(false)).await) } else { None } },
+        async { if want_plain { Some(proxy::probe(p).await) } else { None } },
+    );
+    let cached = proxy::latest_test(&p.id);
+    let (quic, webrtc) = udp_gate(p, "by bind", udp.map_err(|e| format!("{e:#}")), cached.as_ref().map(|s| s.udp_reach()).unwrap_or_default());
+    let plain_route = Route { tls: false, quic, webrtc };
+    let tls_ok = matches!(tls, Some(Ok(_)));
+    let tls_route = match tls {
+        Some(Ok(t)) => {
+            eprintln!("[launcher] TLS to proxy {}:{} OK ({} ms, {:?} certificate)", p.host, p.port, t.ms, t.verified);
+            let probed = t.udp.unwrap_or_else(|| Err(anyhow::anyhow!("not asked"))).map_err(|e| format!("{e:#}"));
+            let (quic, webrtc) = udp_gate(p, "inside TLS", probed, cached.as_ref().map(|s| s.tls_udp_reach()).unwrap_or_default());
+            Route { tls: true, quic, webrtc }
+        }
+        Some(Err(e)) => {
+            eprintln!("[launcher] TLS to proxy {}:{} failed, starting without it: {e:#}", p.host, p.port);
+            plain_route
+        }
+        None => plain_route,
+    };
+    let plain_ok = match &plain {
+        Some(Err(e)) => {
+            eprintln!("[launcher] proxy {}:{} did not carry a request without TLS: {e:#}", p.host, p.port);
+            false
+        }
+        _ => true,
+    };
+    match decide_tls(mode, pick, tls_ok, plain_ok) {
+        TlsChoice::Tls => Ok(tls_route),
+        TlsChoice::Plain => Ok(plain_route),
+        TlsChoice::Ask => {
+            let mut g = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+            let m = g.get_or_insert_with(Default::default);
+            m.retain(|_, v| v.0.elapsed() < ASKED_FOR);
+            m.insert(key, (std::time::Instant::now(), plain_route, tls_route));
+            anyhow::bail!("{PROXY_TLS_ASK}")
+        }
+    }
+}
+
+/// Whether starting these from the interface would ask about TLS: a synchronised start asks once, before any starts.
+pub async fn asks_proxy_tls(profile_ids: &[String]) -> bool {
+    if proxy::tls::mode() != proxy::tls::Mode::Ask || !engine_takes_proxy_tls().await {
+        return false;
+    }
+    let mut asks = Vec::new();
+    for id in profile_ids {
+        let Ok(stored) = profile::load_raw(id) else { continue };
+        let Ok(Some(p)) = bound_proxy(&stored, id, proxy::get) else { continue };
+        if p.kind == proxy::ProxyKind::Http {
+            asks.push(async move {
+                let r = http_route(&p, id, ProxyTls::Interactive).await;
+                if let Ok(route) = &r {
+                    let mut g = DECIDED.lock().unwrap_or_else(|e| e.into_inner());
+                    let m = g.get_or_insert_with(Default::default);
+                    m.retain(|_, v| v.0.elapsed() < DECIDED_FOR);
+                    m.insert(asked_key(id, &p), (std::time::Instant::now(), *route));
+                }
+                r
+            });
+        }
+    }
+    futures_util::future::join_all(asks)
+        .await
+        .iter()
+        .any(|r| r.as_ref().is_err_and(|e| e.to_string() == PROXY_TLS_ASK))
+}
+
+/// SOCKS5: UDP ASSOCIATE now; a launcher that cannot send UDP leaves it on.
+async fn socks5_gate(p: &proxy::ProxyEntry) -> (bool, bool) {
+    match proxy::probe_udp_reach(p, false).await {
+        Ok(r) => {
+            let (ms, via) = (r.ms().unwrap_or(0), r.families().join("+"));
+            eprintln!("[launcher] UDP relay OK ({ms} ms, {via}) for proxy {}", p.host);
+            (r.quic(), r.webrtc())
+        }
+        Err(e) => {
+            // A failed probe does not mean the proxy has no relay. Some
+            // VPNs pass UDP for one application and drop it for another,
+            // and the launcher can be on the losing side while the
+            // browser it starts is not — measured on a Mac where the
+            // browser got STUN replies and a plain binary got none.
+            // Treating that as "no UDP" took QUIC and proxied WebRTC
+            // away from a browser that could have used both.
+            if !proxy::can_send_udp_directly().await {
+                crate::notify_warning(
+                    "This computer would not let the launcher send UDP, so \
+                     whether the proxy relays it could not be checked. The \
+                     browser is started with UDP left on — if it is a VPN \
+                     doing this, the browser may well be allowed where the \
+                     launcher is not.",
+                );
+                eprintln!(
+                    "[launcher] UDP probe failed for proxy {} ({e}), and this \
+                     process cannot send UDP at all — leaving UDP enabled",
+                    p.host
+                );
+                (true, true)
+            } else {
+                let cached = proxy::latest_test(&p.id).map(|s| s.udp_reach()).unwrap_or_default();
+                eprintln!(
+                    "[launcher] UDP probe failed for proxy {} ({e}) while this \
+                     process CAN send UDP, so the proxy has no relay; cached={:?}",
+                    p.host,
+                    cached.families()
+                );
+                (cached.quic(), cached.webrtc())
+            }
+        }
+    }
 }
 
 async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) -> Result<LaunchOutcome> {
     let launch_started = std::time::Instant::now();
+    // A session opened under a lease is not stopped to ask: that was done before it opened.
+    let pick = match opts.proxy_tls {
+        ProxyTls::Interactive if input.exit.session().is_some() => ProxyTls::Unattended,
+        other => other,
+    };
+    let route = match input.proxy.as_ref() {
+        Some(p) => proxy_route(p, &input.profile_id, pick).await?,
+        None => Route::default(),
+    };
+    let (proxy_quic_ok, proxy_udp_ok) = (route.quic, route.webrtc);
+    let proxy_tls_args: Vec<String> = if route.tls {
+        std::iter::once(proxy::tls::floor_arg()).chain(proxy::tls::roots_pem_arg()).collect()
+    } else {
+        Vec::new()
+    };
+    // The launcher's own requests at the start (geo, Widevine) go the way the browser will.
+    let own_proxy = input.proxy.clone().map(|mut p| {
+        if route.tls {
+            p.kind = proxy::ProxyKind::Https;
+        }
+        p
+    });
     // "Real screen" is a global switch, and it exists for macOS profiles. A
     // Win/Linux profile whose resolution the operator picked in the editor is
     // left out of it, or the switch would report the host's screen over exactly
@@ -676,20 +997,18 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
 
     // Determine whether we need a geo lookup up front so we make AT MOST ONE
     // network geo call per launch (instead of two sequential calls) and skip it
-    // completely when unnecessary (e.g. fixed tz/lang/geo + WebRTC blocked or
-    // known-working SOCKS5 UDP relay).
-    let cached_udp = input.proxy.as_ref().and_then(proxy::cached_udp_ok);
-    let need_proxy_public_ip = match (&input.proxy, webrtc_mode.as_str()) {
+    // completely when unnecessary.
+    let need_proxy_public_ip = match (&own_proxy, webrtc_mode.as_str()) {
         (Some(_), "tcp_only") => true,
         (Some(_), "block") => false,
-        (Some(_), _) => cached_udp != Some(true),
+        (Some(_), _) => !proxy_udp_ok,
         (None, _) => false,
     };
     let need_geo = want_auto || need_proxy_public_ip;
 
     // Prepare blocking filesystem tasks (engine cap check, branding check,
     // Widevine pre-warm, per-profile taskbar icon, ad blocker extension, folder
-    // bookmarks, prefs migration) so they run concurrently with any network probes below.
+    // bookmarks, prefs migration) so they run concurrently with geo/tunnel setup.
     let want_adblock = crate::adblock::effective_enabled(s.adblock_enabled, input.stored.meta.adblock);
     let check_ext_alone = !input.extensions.is_empty() || input.library.is_some() || want_adblock;
     let bin_for_prep = bin.to_path_buf();
@@ -796,78 +1115,47 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
         (effective_bin, ext_alone, icon, adblock_ext, widevine_cached)
     });
 
-    // Run UDP capability probe, cached/fast geo lookup, local proxy tunnel pre-warming,
-    // and all disk prep IN PARALLEL.
-    let udp_fut = async {
-        let Some(p) = input.proxy.as_ref() else {
-            return false;
-        };
-        if !matches!(p.kind, proxy::ProxyKind::Socks5) {
-            return false;
-        }
-        match proxy::probe_udp_for_launch(p).await {
-            Ok(ms) => {
-                eprintln!("[launcher] UDP relay OK ({ms} ms) for proxy {}", p.host);
-                true
-            }
-            Err(e) => {
-                let cached = proxy::latest_test(&p.id).and_then(|s| s.udp_ms).is_some();
-                eprintln!("[launcher] SOCKS5 UDP unavailable for {} ({e}); cached={cached}", p.host);
-                cached
-            }
-        }
-    };
-
     let geo_fut = async {
         if !need_geo {
             return None;
         }
-        match input.proxy.as_ref() {
+        match own_proxy.as_ref() {
             Some(p) => Some(proxy::geo_check_for_launch(p).await),
             None => Some(proxy::geo_check_direct_cached().await),
         }
     };
 
+    // Bypass local plain tunnel when using TLS-to-proxy (`route.tls`) or HTTP CONNECT-UDP
+    // (`proxy_quic_ok` on non-SOCKS5) so Chromium speaks TLS/MASQUE directly to the proxy.
+    let use_direct_proxy = route.tls
+        || (proxy_quic_ok
+            && input
+                .proxy
+                .as_ref()
+                .is_some_and(|p| !matches!(p.kind, proxy::ProxyKind::Socks5)));
     let eager_tunnel_fut = async {
+        if use_direct_proxy {
+            return None;
+        }
         let Some(p) = input.proxy.as_ref() else {
             return None;
         };
         let wants_udp_relay = matches!(p.kind, proxy::ProxyKind::Socks5)
+            && proxy_udp_ok
             && !matches!(webrtc_mode.as_str(), "block" | "tcp_only");
-        if !wants_udp_relay || cached_udp == Some(false) {
-            crate::proxy_tunnel::ensure_tunnel(p).await.ok()
-        } else if cached_udp == Some(true) {
+        if wants_udp_relay {
             crate::proxy_tunnel::ensure_socks5_tunnel(p).await.ok()
         } else {
-            None
+            crate::proxy_tunnel::ensure_tunnel(p).await.ok()
         }
     };
 
-    let (proxy_udp_ok, live_geo, eager_tunnel, prep_res) =
-        tokio::join!(udp_fut, geo_fut, eager_tunnel_fut, prep_task);
+    let (live_geo, tunnel_url, prep_res) = tokio::join!(geo_fut, eager_tunnel_fut, prep_task);
     let (effective_bin, ext_alone, icon, adblock_ext, widevine_cached) =
         prep_res.unwrap_or_else(|_| (bin.to_path_buf(), false, None, None, false));
 
-    // Route UDP-capable SOCKS5 profiles through the local native SOCKS5 bridge
-    // (`socks5://127.0.0.1:<port>`, which translates ATYP=0x03 domain & IPv6 BND.ADDR
-    // for Chromium's Socks5UdpAssociator AND pools pre-authenticated warm sockets),
-    // and route TCP-only SOCKS5 / HTTP / HTTPS profiles through `http://127.0.0.1:<port>`
-    // so Chromium never fires UDP_ASSOCIATE retry storms.
-    let tunnel_url = match (eager_tunnel, input.proxy.as_ref()) {
-        (Some(url), _) => Some(url),
-        (None, Some(p))
-            if proxy_udp_ok
-                && matches!(p.kind, proxy::ProxyKind::Socks5)
-                && !matches!(webrtc_mode.as_str(), "block" | "tcp_only") =>
-        {
-            crate::proxy_tunnel::ensure_socks5_tunnel(p).await.ok()
-        }
-        (None, Some(p)) => crate::proxy_tunnel::ensure_tunnel(p).await.ok(),
-        _ => None,
-    };
-
     // Resolve "auto" sentinels using the single geo result fetched above.
-    apply_auto_fields(&mut raw, input.proxy.as_ref(), live_geo.as_ref());
+    apply_auto_fields(&mut raw, own_proxy.as_ref(), live_geo.as_ref());
     // A version Chrome could not report never reaches the engine, wherever the profile came from.
     crate::settle_platform_version(&mut raw);
     // The proxy probe and the geo lookup are the slow part: a cancel made
@@ -885,6 +1173,15 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
                 Ok(true) => eprintln!("[launcher] display: wrote the window block into the profile"),
                 Ok(false) => {}
                 Err(e) => eprintln!("[launcher] display: could not store the window block: {e}"),
+            }
+        }
+    }
+    // A window bigger than the screen the profile claims (#215): fitted here, and kept like the block above.
+    if !use_real_screen && profile::fit_window_to_screen(&mut raw) {
+        eprintln!("[launcher] display: the profile's window was bigger than its screen — fitted");
+        if input.exit.is_local() && !crate::migrate::in_progress() {
+            if let Err(e) = profile::fit_stored_window(&input.profile_id) {
+                eprintln!("[launcher] display: could not store the fitted window: {e}");
             }
         }
     }
@@ -907,7 +1204,7 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
     std::fs::write(&fp_file, &json).context("write fingerprint.json")?;
 
     // Reuse the single geo result for ICE-candidate spoofing, cached snapshot or STUN UDP exit IP as fallback.
-    let proxy_public_ip: Option<String> = if let Some(p) = input.proxy.as_ref() {
+    let proxy_public_ip: Option<String> = if let Some(p) = own_proxy.as_ref() {
         match &live_geo {
             Some(Ok(g)) if !g.ip.is_empty() => Some(g.ip.clone()),
             _ => proxy::latest_test(&p.id)
@@ -919,6 +1216,7 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
         None
     };
 
+    let change_ip = input.proxy.as_ref().is_some_and(|p| proxy::rotation_get(&p.id).is_some());
     let args = command_line(
         &input,
         &Ready {
@@ -928,6 +1226,9 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
             taskbar_title: taskbar_title_for_launch.as_deref(),
             raw: &raw,
             proxy_udp_ok,
+            proxy_quic_ok,
+            proxy_tls: route.tls,
+            proxy_tls_args: &proxy_tls_args,
             proxy_public_ip: proxy_public_ip.as_deref(),
             proxy_override: tunnel_url.as_deref(),
             quiet_proxy_bg: input.proxy.is_some(),
@@ -935,6 +1236,7 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
             use_real_screen,
             x11: cfg!(target_os = "linux") && std::env::var_os("DISPLAY").is_some(),
             ext_alone,
+            change_ip,
         },
         opts,
         &s,
@@ -1091,23 +1393,27 @@ fn command_line(
     }
 
     if let Some(p) = input.proxy.as_ref() {
-        let proxy_arg = ready
-            .proxy_override
-            .map(str::to_string)
-            .unwrap_or_else(|| p.to_proxy_server_arg());
-        args.push(format!("--proxy-server={proxy_arg}"));
+        if let Some(ov) = ready.proxy_override {
+            args.push(format!("--proxy-server={ov}"));
+            // Disable QUIC over the local TCP/SOCKS5 bridge to avoid fragmented
+            // QUIC-over-SOCKS5 MTU blackholes and multi-second HTTP/3 fallback stalls.
+            args.push("--disable-quic".into());
+        } else {
+            args.push(format!("--proxy-server={}", p.to_proxy_server_arg_tls(ready.proxy_tls)));
+            args.extend(ready.proxy_tls_args.iter().cloned());
 
-        // NOTE: Never pass `--host-resolver-rules` here — Chromium lists it in
-        // `kBadFlags` (`bad_flags_prompt.cc`), triggering the yellow infobar:
-        // "You are using an unsupported command-line flag: --host-resolver-rules=...".
-        // Chromium's `--proxy-server` (both `socks5://` and `http://`) already sends
-        // raw hostnames (`ATYP=0x03` / `CONNECT host:port`) through our local bridge,
-        // and `ensure_proxy_dns_prefs` disables link DNS prefetching + DoH natively
-        // in the profile's `Preferences` / `Local State`.
-
-        // Always disable QUIC over proxies: HTTP/2 over TCP avoids fragmented
-        // QUIC-over-SOCKS5 MTU blackholes and multi-second HTTP/3 fallback stalls.
-        args.push("--disable-quic".into());
+            // QUIC: enable only when proxy UDP relay verified (e.g. HTTP CONNECT-UDP / HTTPS).
+            if ready.proxy_quic_ok {
+                args.push("--enable-quic".into());
+                eprintln!(
+                    "[launcher] QUIC enabled (Alt-Svc upgrade path): proxy {} UDP relay verified",
+                    p.host
+                );
+            } else {
+                args.push("--disable-quic".into());
+                eprintln!("[launcher] QUIC disabled: proxy {} has no working UDP relay", p.host);
+            }
+        }
 
         // Prevent background Google updater/telemetry traffic from saturating
         // residential/mobile proxy bandwidth and socket pools.
@@ -1183,6 +1489,19 @@ fn command_line(
         // switch the machine's own camera answers.
         args.push("--shardx-camera".into());
     }
+    // #162: "Change IP" in the browser, and its shortcut, only when the proxy this profile runs
+    // on has the provider's link. The browser asks over the bus; the launcher does the change.
+    if ready.change_ip {
+        args.push("--shardx-change-ip".into());
+        if let Some(key) = s.change_ip_hotkey.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+            args.push(format!("--shardx-change-ip-key={key}"));
+        }
+    }
+    // Human Type from the keyboard: the shortcut from the settings, else the usual one; empty, none.
+    let human_type = s.human_type_hotkey.as_deref().unwrap_or(crate::settings::default_human_type_hotkey()).trim();
+    if !human_type.is_empty() {
+        args.push(format!("--shardx-human-type-key={human_type}"));
+    }
 
     if input.cdp {
         args.push("--remote-debugging-port=0".into());
@@ -1194,6 +1513,11 @@ fn command_line(
 
     if opts.headless {
         args.push("--headless=new".into());
+        if opts.light {
+            args.push("--shardx-light".into());
+        }
+    } else if opts.lean.unwrap_or(s.lean_windows) {
+        args.push("--shardx-lean".into());
     }
 
     let extra = settings::parse_extra_args(&s.extra_args);
@@ -1473,25 +1797,10 @@ fn apply_auto_fields(
     }
 
     if want_lang_auto {
-        let base = resolved_locale.split('-').next().unwrap_or(&resolved_locale).to_string();
-        let accept = if resolved_locale == "en-US" {
-            "en-US,en;q=0.9".to_string()
-        } else {
-            format!("{resolved_locale},{base};q=0.9,en-US;q=0.8,en;q=0.7")
-        };
-        let languages = if resolved_locale == "en-US" {
-            vec![
-                serde_json::Value::String("en-US".into()),
-                serde_json::Value::String("en".into()),
-            ]
-        } else {
-            vec![
-                serde_json::Value::String(resolved_locale.clone()),
-                serde_json::Value::String(base),
-                serde_json::Value::String("en-US".into()),
-                serde_json::Value::String("en".into()),
-            ]
-        };
+        // Chrome's own list for that language, not a fixed English tail (#214).
+        let list = crate::chrome_languages::chrome_languages(&resolved_locale);
+        let accept = crate::chrome_languages::accept_language_header(&list);
+        let languages: Vec<serde_json::Value> = list.into_iter().map(serde_json::Value::String).collect();
         if let Some(nav) = cfg.get_mut("navigator").and_then(|v| v.as_object_mut()) {
             nav.insert("language".into(), serde_json::Value::String(resolved_locale.clone()));
             nav.insert("accept_language".into(), serde_json::Value::String(accept));
@@ -1929,7 +2238,7 @@ mod tests {
 
     // ---- The command line and what goes into it ----
 
-    use super::{command_line, LaunchInput, LaunchOpts, Ready};
+    use super::{command_line, LaunchInput, LaunchOpts, ProxyTls, Ready};
     use crate::process::ExitHook;
     use std::path::PathBuf;
 
@@ -1984,6 +2293,9 @@ mod tests {
                 .filter(|s| !s.is_empty()),
             raw: &raw,
             proxy_udp_ok: false,
+            proxy_quic_ok: false,
+            proxy_tls: false,
+            proxy_tls_args: &[],
             proxy_public_ip: None,
             proxy_override: None,
             quiet_proxy_bg: false,
@@ -1991,6 +2303,7 @@ mod tests {
             use_real_screen: false,
             x11: false,
             ext_alone,
+            change_ip: false,
         };
         command_line(input, &ready, opts, s)
     }
@@ -1999,7 +2312,170 @@ mod tests {
         argv_on_with(ext_alone, None, input, opts, s)
     }
 
-    const UI: LaunchOpts = LaunchOpts { enable_cdp: false, headless: false, sync_group: None, bus_port: 4242, bus_token: "tok", space: None, password: None };
+    /// #162: the in-browser Change IP and its shortcut, only for a proxy with a change-IP link.
+    #[test]
+    fn a_proxy_with_a_change_ip_link_gets_the_button_and_its_shortcut() {
+        let p = input(json!({ "_meta": { "id": "p9", "rev": 1 }, "name": "Rotating" }), None);
+        let raw = p.stored.config.clone();
+        let fp = PathBuf::from("/fp.json");
+        let ready = |change_ip| Ready {
+            fp_file: &fp,
+            icon: None,
+            adblock_ext: None,
+            taskbar_title: None,
+            raw: &raw,
+            proxy_udp_ok: false,
+            proxy_quic_ok: false,
+            proxy_tls: false,
+            proxy_tls_args: &[],
+            proxy_public_ip: None,
+            proxy_override: None,
+            quiet_proxy_bg: false,
+            widevine_cached: false,
+            use_real_screen: false,
+            x11: false,
+            ext_alone: false,
+            change_ip,
+        };
+        let s = crate::settings::Settings { change_ip_hotkey: Some(" Ctrl+Shift+U ".into()), ..settings() };
+        let on = command_line(&p, &ready(true), &UI, &s);
+        assert!(on.contains(&"--shardx-change-ip".to_string()));
+        assert!(on.contains(&"--shardx-change-ip-key=Ctrl+Shift+U".to_string()));
+        let no_key = command_line(&p, &ready(true), &UI, &settings());
+        assert!(no_key.contains(&"--shardx-change-ip".to_string()));
+        assert!(!no_key.iter().any(|a| a.starts_with("--shardx-change-ip-key")));
+        let off = command_line(&p, &ready(false), &UI, &s);
+        assert!(!off.iter().any(|a| a.starts_with("--shardx-change-ip")));
+    }
+
+    /// Human Type's shortcut: the usual one until set, the one set, none once cleared.
+    #[test]
+    fn the_human_type_shortcut_reaches_the_engine() {
+        let p = input(json!({ "_meta": { "id": "p1", "rev": 1 }, "name": "One" }), None);
+        let usual = format!("--shardx-human-type-key={}", crate::settings::default_human_type_hotkey());
+        assert!(argv(&p, &UI, &settings()).contains(&usual));
+        let set = crate::settings::Settings { human_type_hotkey: Some("Alt+F9".into()), ..settings() };
+        assert!(argv(&p, &UI, &set).contains(&"--shardx-human-type-key=Alt+F9".to_string()));
+        let none = crate::settings::Settings { human_type_hotkey: Some(String::new()), ..settings() };
+        assert!(!argv(&p, &UI, &none).iter().any(|a| a.starts_with("--shardx-human-type-key")));
+    }
+
+    /// TLS to an HTTP proxy: `https://` on the same port, with the floor and the stand's roots; none without it.
+    #[test]
+    fn tls_to_an_http_proxy_reaches_the_engine_with_its_switches() {
+        let p = input(
+            json!({ "_meta": { "id": "p7", "rev": 1 }, "name": "Tls" }),
+            Some(json!({ "id": "x7", "name": "x", "kind": "http", "host": "198.51.100.2", "port": 8080, "username": "u", "password": "p s" })),
+        );
+        let raw = p.stored.config.clone();
+        let fp = PathBuf::from("/fp.json");
+        let extra = ["--shardx-proxy-tls-floor=0,1".to_string(), "--shardx-proxy-tls-roots-pem=QUJD".to_string()];
+        let ready = |tls: bool| Ready {
+            fp_file: &fp,
+            icon: None,
+            raw: &raw,
+            proxy_udp_ok: false,
+            proxy_quic_ok: false,
+            proxy_tls: tls,
+            proxy_tls_args: if tls { &extra } else { &[] },
+            proxy_public_ip: None,
+            use_real_screen: false,
+            x11: false,
+            ext_alone: false,
+            change_ip: false,
+        };
+        let on = command_line(&p, &ready(true), &UI, &settings());
+        let at = on.iter().position(|a| a == "--proxy-server=https://u:p%20s@198.51.100.2:8080").expect("https proxy");
+        assert_eq!(on[at + 1..at + 3], extra);
+        let off = command_line(&p, &ready(false), &UI, &settings());
+        assert!(off.contains(&"--proxy-server=http://u:p%20s@198.51.100.2:8080".to_string()));
+        assert!(!off.iter().any(|a| a.starts_with("--shardx-proxy-tls")));
+    }
+
+    /// CONTRACT §4: who is asked, and what a start without anyone to ask does.
+    #[test]
+    fn the_tls_choice_follows_the_setting_and_the_answer() {
+        use super::{decide_tls, TlsChoice};
+        use crate::space::proxy::tls::Mode;
+        // TLS failed: without it, whatever was asked for.
+        for pick in [ProxyTls::Interactive, ProxyTls::Unattended, ProxyTls::Tls] {
+            for mode in [Mode::Ask, Mode::Tls, Mode::Plain] {
+                assert_eq!(decide_tls(mode, pick, false, true), TlsChoice::Plain);
+            }
+        }
+        // Works both ways under "ask": the interface asks, no one else does.
+        assert_eq!(decide_tls(Mode::Ask, ProxyTls::Interactive, true, true), TlsChoice::Ask);
+        assert_eq!(decide_tls(Mode::Ask, ProxyTls::Unattended, true, true), TlsChoice::Tls);
+        // Only with TLS: no question.
+        assert_eq!(decide_tls(Mode::Ask, ProxyTls::Interactive, true, false), TlsChoice::Tls);
+        assert_eq!(decide_tls(Mode::Ask, ProxyTls::Plain, true, false), TlsChoice::Tls);
+        // The setting, and the person's answer.
+        assert_eq!(decide_tls(Mode::Tls, ProxyTls::Interactive, true, true), TlsChoice::Tls);
+        assert_eq!(decide_tls(Mode::Plain, ProxyTls::Interactive, true, true), TlsChoice::Plain);
+        assert_eq!(decide_tls(Mode::Ask, ProxyTls::Plain, true, true), TlsChoice::Plain);
+        assert_eq!(decide_tls(Mode::Ask, ProxyTls::Tls, true, true), TlsChoice::Tls);
+        assert_eq!(ProxyTls::from_answer(None), ProxyTls::Interactive);
+        assert_eq!(ProxyTls::from_answer(Some("plain")), ProxyTls::Plain);
+    }
+
+    /// The start's decision against a live proxy that takes both: asked from the interface, TLS unattended.
+    #[tokio::test]
+    #[ignore = "needs SHARDX_TEST_TLS_PROXY=host:port:user:pass (SHARDX_PROXY_TLS_ROOTS for a stand)"]
+    async fn a_live_proxy_that_takes_both_is_asked_about() {
+        let root = crate::store::test_root("launch_tls_live");
+        let spec = std::env::var("SHARDX_TEST_TLS_PROXY").unwrap();
+        // An engine that checks the ShardX roots; with an older one nobody is asked.
+        let old = root.path.join("old-engine");
+        std::fs::write(&old, b"an engine without the switch").unwrap();
+        let mut s = crate::settings::load().unwrap();
+        s.browser_path = Some(old.display().to_string());
+        crate::settings::save(&s).unwrap();
+        let p: Vec<&str> = spec.splitn(4, ':').collect();
+        let entry: crate::space::proxy::ProxyEntry = serde_json::from_value(json!({
+            "id": "live", "name": "live", "kind": "http", "host": p[0], "port": p[1].parse::<u16>().unwrap(), "username": p[2], "password": p[3]
+        }))
+        .unwrap();
+        let with_old = super::http_route(&entry, "old", ProxyTls::Interactive).await.unwrap();
+        assert!(!with_old.tls, "an older engine refuses the proxy's certificate: {with_old:?}");
+        assert!(!super::asks_proxy_tls(&[]).await);
+        let new = root.path.join("new-engine");
+        std::fs::write(&new, b"...shardx-proxy-tls-floor...").unwrap();
+        s.browser_path = Some(new.display().to_string());
+        crate::settings::save(&s).unwrap();
+        let asked = super::http_route(&entry, "pl", ProxyTls::Interactive).await.unwrap_err().to_string();
+        assert_eq!(asked, super::PROXY_TLS_ASK);
+        // The answer's start takes what was probed for the question, without probing again.
+        let t0 = std::time::Instant::now();
+        let tls = super::http_route(&entry, "pl", ProxyTls::Tls).await.unwrap();
+        assert!(t0.elapsed() < std::time::Duration::from_millis(50));
+        assert!(tls.tls && tls.quic && tls.webrtc, "{tls:?}");
+        let unattended = super::http_route(&entry, "pl", ProxyTls::Unattended).await.unwrap();
+        assert!(unattended.tls, "{unattended:?}");
+        let plain = super::http_route(&entry, "pl", ProxyTls::Plain).await.unwrap();
+        assert!(!plain.tls && plain.webrtc, "{plain:?}");
+    }
+
+    /// Light headless adds its switch; a lean window follows the setting unless the start says otherwise.
+    #[test]
+    fn light_headless_and_lean_windows_are_asked_of_the_engine() {
+        let p = input(json!({ "_meta": { "id": "p1", "rev": 1 }, "name": "One" }), None);
+        let light = LaunchOpts { headless: true, light: true, ..UI };
+        let args = argv(&p, &light, &settings());
+        let i = args.iter().position(|a| a == "--headless=new").unwrap();
+        assert_eq!(args[i + 1], "--shardx-light");
+        assert!(!args.iter().any(|a| a == "--shardx-lean"));
+        let plain = argv(&p, &LaunchOpts { headless: true, ..UI }, &settings());
+        assert!(!plain.iter().any(|a| a == "--shardx-light" || a == "--shardx-lean"));
+        let lean_set = crate::settings::Settings { lean_windows: true, ..settings() };
+        assert!(argv(&p, &UI, &lean_set).iter().any(|a| a == "--shardx-lean"));
+        assert!(!argv(&p, &UI, &settings()).iter().any(|a| a == "--shardx-lean"));
+        let asked = LaunchOpts { lean: Some(true), ..UI };
+        assert!(argv(&p, &asked, &settings()).iter().any(|a| a == "--shardx-lean"));
+        let refused = LaunchOpts { lean: Some(false), ..UI };
+        assert!(!argv(&p, &refused, &lean_set).iter().any(|a| a == "--shardx-lean"));
+    }
+
+    const UI: LaunchOpts = LaunchOpts { enable_cdp: false, headless: false, light: false, lean: None, sync_group: None, bus_port: 4242, bus_token: "tok", space: None, password: None, proxy_tls: ProxyTls::Unattended };
 
     /// What the engine was started with before the launch was split up, for
     /// an ordinary profile started from the list. It must not move.
@@ -2010,6 +2486,7 @@ mod tests {
                     "screen": { "width": 1920, "height": 1080 } }),
             None,
         );
+        let human_type = format!("--shardx-human-type-key={}", crate::settings::default_human_type_hotkey());
         assert_eq!(
             argv(&p, &UI, &settings()),
             [
@@ -2025,6 +2502,7 @@ mod tests {
                 "--shardx-sync-profile=p1",
                 "--shardx-helper",
                 "--shardx-camera",
+                human_type.as_str(),
             ]
         );
     }
@@ -2060,8 +2538,9 @@ mod tests {
                          "username": "u s", "password": "p@ss" })),
         );
         p.cdp = true;
-        let opts = LaunchOpts { enable_cdp: true, headless: true, sync_group: Some("grp"), bus_port: 4243, bus_token: "tok2", space: None, password: None };
+        let opts = LaunchOpts { enable_cdp: true, headless: true, light: false, lean: None, sync_group: Some("grp"), bus_port: 4243, bus_token: "tok2", space: None, password: None, proxy_tls: ProxyTls::Unattended };
         let s = crate::settings::Settings { extra_args: "--lang=de".into(), ..settings() };
+        let human_type = format!("--shardx-human-type-key={}", crate::settings::default_human_type_hotkey());
         assert_eq!(
             argv(&p, &opts, &s),
             [
@@ -2081,6 +2560,7 @@ mod tests {
                 "--shardx-sync-group=grp",
                 "--shardx-helper",
                 "--shardx-camera",
+                human_type.as_str(),
                 "--remote-debugging-port=0",
                 "--remote-allow-origins=*",
                 "--shardx-automation",

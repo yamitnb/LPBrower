@@ -3699,5 +3699,233 @@
   "team.adminAccountItem": "Thông tin đăng nhập quản trị viên…",
   "team.adminAccountTitle": "Thông tin đăng nhập quản trị viên",
   "team.adminAccountSaved": "Đã cập nhật thông tin đăng nhập quản trị viên",
-  "team.adminAccountHelp": "Dùng khi đăng nhập LPBrowser với quyền quản trị viên máy chủ."
+  "team.adminAccountHelp": "Dùng khi đăng nhập LPBrowser với quyền quản trị viên máy chủ.",
+  "schedule": {
+    "button": "Lập lịch",
+    "buttonOn": "Đã lập lịch",
+    "enable": "Chạy theo lịch trình",
+    "repeat": "Lặp lại",
+    "kindOnce": "Một lần",
+    "kindInterval": "Theo chu kỳ",
+    "kindDaily": "Hằng ngày",
+    "kindWeekly": "Vào các ngày đã chọn",
+    "date": "Ngày",
+    "time": "Giờ",
+    "times": "Các khung giờ",
+    "timesHelp": "Định dạng 24 giờ, phân tách bằng dấu phẩy: 09:00, 18:30",
+    "every": "Mỗi",
+    "unit": "Đơn vị",
+    "unitMinutes": "Phút",
+    "unitHours": "Giờ",
+    "days": "Ngày trong tuần",
+    "next": "Lần chạy kế tiếp {when}",
+    "unsavedNext": "Sau khi lưu, lần chạy kế tiếp là {when}",
+    "noNext": "Không có lịch chạy sắp tới",
+    "elsewhere": "Đang chạy trên “{device}”. Lưu thay đổi tại đây sẽ chuyển lịch sang máy này.",
+    "moveHere": "Chuyển sang chạy trên máy này",
+    "help": "Tự động chạy trên máy này khi LPBrowser đang mở ở không gian này.",
+    "helpSkip": "Nếu LPBrowser đang đóng vào thời điểm đó, hoặc lần chạy trước chưa xong, lượt này sẽ được bỏ qua.",
+    "cardElsewhere": "Đặt lịch trên “{device}”",
+    "problemAt": "Chọn ngày và giờ",
+    "problemPast": "Thời điểm này đã qua",
+    "problemEvery": "Từ 1 phút đến 31 ngày",
+    "problemTimes": "Nhập giờ theo định dạng HH:MM, phân tách bằng dấu phẩy",
+    "problemDays": "Chọn ít nhất một ngày",
+    "everyDay": "Hằng ngày",
+    "weekdays": "Ngày thường",
+    "weekends": "Cuối tuần",
+    "describeOnce": "Một lần, {when}",
+    "describeEvery": "Mỗi {every}",
+    "describeDays": "{days} lúc {times}",
+    "whenToday": "hôm nay lúc {time}",
+    "whenTomorrow": "ngày mai lúc {time}",
+    "whenDay": "{day} lúc {time}",
+    "resultRunning": "Đã bắt đầu theo lịch {when}",
+    "resultFinished": "Lượt chạy theo lịch đã hoàn tất {when}",
+    "resultFailed": "Lượt chạy theo lịch thất bại {when}",
+    "resultStopped": "Lượt chạy theo lịch đã dừng {when}",
+    "resultSkipped": "Đã bỏ qua {when}: lượt trước vẫn đang chạy",
+    "resultMissed": "Đã bỏ qua {when}: máy tính đang ngủ",
+    "resultRefused": "Không thể khởi chạy {when}",
+    "scheduledRun": "Theo lịch"
+  },
+  "commands": {
+    "saveAsTemplate": "Lưu làm mẫu"
+  },
+  "errors": {
+    "proxyTlsAsk": "Proxy này hỗ trợ cả TLS và không TLS: hãy mở hồ sơ từ danh sách để chọn, hoặc cấu hình sẵn trong Cài đặt."
+  },
+  "incompatibleNotice": {
+    "webgpuNoteAlone": "Các tính năng này không bị giả mạo: trình duyệt chỉ báo các tính năng máy tính này hỗ trợ, nên danh sách ngắn hơn thiết bị gốc nhưng không tự mâu thuẫn."
+  },
+  "inlineEditor": {
+    "noiseClientRectsNote": "Trang web có thể phát hiện nhiễu này — nên để tắt"
+  },
+  "liveView": {
+    "closeTab": "Đóng thẻ",
+    "newTab": "Thẻ mới",
+    "tabs": "Các thẻ",
+    "blankTab": "Thẻ trống",
+    "tabSwitchFailed": "Không thể chuyển thẻ",
+    "tabOpenFailed": "Không thể mở thẻ mới",
+    "tabCloseFailed": "Không thể đóng thẻ"
+  },
+  "palette": {
+    "newTab": {
+      "follow": "Chuyển sang thẻ vừa mở (tối đa 10 giây)",
+      "label": "Thẻ mới",
+      "stay": "Ở lại thẻ hiện tại"
+    },
+    "tab": {
+      "index": {
+        "hint": "1 là thẻ được mở đầu tiên",
+        "label": "Số thứ tự thẻ"
+      },
+      "title": {
+        "hint": "Hộp thư đến",
+        "label": "Tiêu đề chứa"
+      },
+      "url": {
+        "hint": "mail.example.com",
+        "label": "Địa chỉ chứa"
+      }
+    },
+    "tabClose": {
+      "about": "Đóng thẻ hiện tại hoặc thẻ được chỉ định, sau đó quay lại thẻ trước đó",
+      "index": {
+        "hint": "để trống để đóng thẻ hiện tại"
+      },
+      "label": "Đóng thẻ"
+    },
+    "tabOpen": {
+      "about": "Mở một thẻ mới và chuyển sang thẻ đó; các thẻ khác giữ nguyên",
+      "label": "Mở thẻ mới",
+      "url": {
+        "hint": "để trống để mở thẻ trống",
+        "label": "Địa chỉ"
+      }
+    },
+    "tabSwitch": {
+      "about": "Chuyển sang một thẻ đang mở khác theo số thứ tự, địa chỉ hoặc tiêu đề",
+      "label": "Chuyển thẻ",
+      "timeout": {
+        "label": "Thời gian chờ (giây)"
+      }
+    },
+    "tabWait": {
+      "about": "Đợi một thẻ mới hoặc cửa sổ bật lên rồi chuyển sang thẻ đó",
+      "label": "Đợi thẻ mới",
+      "timeout": {
+        "label": "Hủy sau (giây)"
+      },
+      "url": {
+        "hint": "để trống để nhận mọi thẻ mới"
+      }
+    }
+  },
+  "projectEditor": {
+    "stepTabSwitch": "Chuyển sang thẻ {n}"
+  },
+  "proxyBulkImporter": {
+    "udpIpv6": "UDP IPv6"
+  },
+  "proxyPeek": {
+    "udpIpv6": "UDP IPv6 {ms} ms",
+    "udpIpv6Hint": "Proxy này chỉ chuyển tiếp UDP qua IPv6. Trình duyệt bật QUIC, còn WebRTC chạy qua TCP vì hầu hết kết nối WebRTC dùng IPv4.",
+    "changeIp": "Đổi IP",
+    "ipChanged": "IP mới: {ip}",
+    "ipNotChanged": "Nhà cung cấp đã nhận yêu cầu nhưng IP chưa thay đổi",
+    "changeIpFailed": "Không thể đổi IP",
+    "secure": "Bảo mật TLS",
+    "secureHint": "Lưu lượng đến proxy được mã hóa bằng TLS: không ai trên đường truyền có thể xem được"
+  },
+  "settings": {
+    "leanWindowsHelp": "Không giữ sẵn các tiến trình chờ nền: giảm 50–100 MB RAM mỗi cửa sổ. Trang web không thấy sự khác biệt.",
+    "leanWindowsLabel": "Cửa sổ trình duyệt nhẹ hơn",
+    "storeProxyGone": "Proxy đã bị xóa",
+    "storeProxyHelp": "Tiện ích được tải xuống và cập nhật qua proxy này, không bao giờ dùng IP thật của máy.",
+    "storeProxyNone": "Không dùng",
+    "storeProxyTitle": "Proxy cho Chrome Web Store",
+    "geoCustomHelp": "Được ưu tiên kiểm tra trước các dịch vụ trên khi test proxy. Liên kết trả về JSON hoặc IP thuần.",
+    "geoCustomTitle": "Dịch vụ tra cứu Geo riêng",
+    "probeBadHost": "Cần nhập host hoặc host:port hợp lệ",
+    "probeBadUrl": "Cần liên kết bắt đầu bằng http:// hoặc https://",
+    "probeHostHelp": "Trang đích để kiểm tra kết nối qua proxy. Để trống sẽ dùng mặc định example.com.",
+    "probeHostTitle": "Đích kiểm tra proxy",
+    "stunServerHelp": "Máy chủ STUN để kiểm tra UDP qua proxy. Để trống sẽ dùng Google và Cloudflare.",
+    "stunServerTitle": "Máy chủ STUN kiểm tra UDP",
+    "changeIpKeyTitle": "Phím tắt Đổi IP",
+    "changeIpKeyHelp": "Bấm trong cửa sổ trình duyệt để yêu cầu proxy đổi IP mới. Chỉ áp dụng cho proxy có liên kết đổi IP.",
+    "changeIpKeyPlaceholder": "Nhấn tổ hợp phím",
+    "humanTypeKeyTitle": "Phím tắt Human Type",
+    "humanTypeKeyHelp": "Bấm trong ô nhập liệu của trình duyệt để gõ văn bản đã sao chép giống người thật như mục “Human Type”.",
+    "proxyTlsAsk": "Hỏi khi mở hồ sơ",
+    "proxyTlsHelp": "Áp dụng cho HTTP proxy hỗ trợ cả TLS và không TLS. TLS mã hóa lưu lượng tới máy chủ proxy.",
+    "proxyTlsOff": "Không dùng TLS",
+    "proxyTlsOn": "Dùng TLS",
+    "proxyTlsTitle": "TLS cho HTTP proxy",
+    "tabTemplates": "Mẫu hồ sơ",
+    "templatesEmpty": "Chưa có mẫu nào. Lưu một hồ sơ thành mẫu từ menu hồ sơ hoặc khung chỉnh sửa.",
+    "templatesHelp": "“Tạo hồ sơ mới” có thể bắt đầu từ mẫu. Mỗi hồ sơ tạo ra vẫn có dấu vân tay riêng biệt."
+  },
+  "team": {
+    "trashKindTemplate": "Mẫu hồ sơ"
+  },
+  "templates": {
+    "blank": "Hồ sơ trống",
+    "create": "Tạo mẫu",
+    "created": "Đã tạo mẫu “{name}”",
+    "defaultFor": "Dùng “{name}” cho mọi hồ sơ mới",
+    "defaultMark": "Mặc định",
+    "defaultShort": "Mặc định",
+    "delete": "Xóa mẫu “{name}”",
+    "deleteFailed": "Không thể xóa mẫu “{name}”",
+    "deleted": "Đã xóa mẫu “{name}”",
+    "drawnEach": "Mỗi hồ sơ nhận số nhân CPU, RAM, màn hình và nhiễu riêng.",
+    "edit": "Chỉnh sửa mẫu “{name}”",
+    "editTitle": "Chỉnh sửa mẫu “{name}”",
+    "gone": "Mẫu này không còn tồn tại.",
+    "loadFailed": "Không thể tải danh sách mẫu",
+    "makeDefault": "Dùng làm mặc định cho hồ sơ mới",
+    "name": "Tên mẫu",
+    "nameRequired": "Nhập tên mẫu",
+    "nameTaken": "Mẫu tên “{name}” đã tồn tại. Vui lòng chọn tên khác.",
+    "new": "Mẫu mới",
+    "newName": "Mẫu {n}",
+    "newTitle": "Mẫu mới",
+    "readFailed": "Không thể đọc “{name}”",
+    "replacesDefault": "Thay cho “{name}”.",
+    "save": "Lưu mẫu",
+    "saveAs": "Lưu làm mẫu",
+    "saveFailed": "Không thể lưu mẫu “{name}”",
+    "saveHelp": "Hồ sơ mới có thể kế thừa proxy, WebRTC, nhiễu, tiện ích, thẻ, thư mục và cài đặt khác. Tên, ghi chú, cookie và vân tay vẫn riêng biệt.",
+    "saveTitle": "Lưu làm mẫu",
+    "saved": "Đã lưu mẫu “{name}”",
+    "saving": "Đang lưu",
+    "sourceHelp": "Không bao giờ sao chép: mỗi hồ sơ có một dấu vân tay riêng.",
+    "sourceLabel": "Dấu vân tay của mỗi hồ sơ mới",
+    "sourceLibrary": "Bản mới từ “{name}”",
+    "sourceOs": "Bản mới cho {os}",
+    "startFrom": "Mẫu hồ sơ",
+    "startOver": "Làm lại",
+    "startOverBody": "Các thay đổi bạn vừa nhập trong biểu mẫu sẽ bị hủy.",
+    "startOverTitle": "Làm lại từ mẫu “{name}”?",
+    "summaryInFolder": "{source}, thư mục “{folder}”",
+    "summaryLibrary": "Vân tay mới từ “{name}”",
+    "summaryOs": "Vân tay {os} mới"
+  },
+  "useProfile": {
+    "proxyTlsMessage": "Proxy này hỗ trợ cả kết nối TLS và không TLS. Khi dùng TLS, lưu lượng đến proxy được mã hóa an toàn. Bạn có thể lưu lựa chọn trong Cài đặt để không hỏi lại.",
+    "proxyTlsMessageMany": "Một số proxy hỗ trợ cả TLS và không TLS. Khi dùng TLS, lưu lượng đến proxy được mã hóa an toàn. Lựa chọn này sẽ áp dụng cho mọi hồ sơ trong đợt mở này.",
+    "proxyTlsOn": "Dùng TLS",
+    "proxyTlsPlain": "Không dùng TLS",
+    "proxyTlsSettings": "Thiết lập trong Cài đặt",
+    "proxyTlsTitle": "Mở “{name}” bằng TLS tới proxy?",
+    "proxyTlsTitleMany": "Mở các hồ sơ này bằng TLS tới proxy?"
+  },
+  "editProxy": {
+    "changeIpLink": "Liên kết đổi IP",
+    "changeIpLinkHelp": "Liên kết của nhà cung cấp để cấp IP mới cho proxy này. Chỉ lưu cục bộ trên máy này.",
+    "changeIpLinkBad": "Cần liên kết bắt đầu bằng http:// hoặc https://"
+  }
 }

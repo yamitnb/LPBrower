@@ -1,27 +1,15 @@
 import { useEffect, useRef } from "react";
-import { helperProfiles, helperShow, helperClose } from "../../entities/profile/model/api";
-import { useProfile } from "../../entities/profile";
+import { listen } from "@tauri-apps/api/event";
+import { HELPER_CHANGED, helperProfiles, helperShow, helperClose } from "../../entities/profile/model/api";
 
-/**
- * Opens and closes the Shard Helper panel as pages come and go. Renders nothing;
- * lives in the main window because the panel cannot watch for its own reason to
- * exist. Polls only while at least one browser profile is running so idle CPU
- * and IPC traffic stay at zero.
- */
+/** Opens and closes the Shard Helper panel as pages come and go; lives here because the panel
+ *  cannot watch for its own reason to exist. Asks once, then on each `helper-changed`: no timer. */
 export function HelperWatcher() {
   const shownFor = useRef<string | null>(null);
-  const hasRunning = useProfile((s) => Object.keys(s.running).length > 0);
 
   useEffect(() => {
-    if (!hasRunning) {
-      if (shownFor.current !== null) {
-        shownFor.current = null;
-        void helperClose().catch(() => {});
-      }
-      return;
-    }
     let alive = true;
-    const tick = async () => {
+    const ask = async () => {
       try {
         const profiles = await helperProfiles();
         if (!alive) return;
@@ -33,10 +21,21 @@ export function HelperWatcher() {
         else await helperClose();
       } catch { /* the bus may not be up yet */ }
     };
-    void tick();
-    const id = setInterval(tick, 1500);
-    return () => { alive = false; clearInterval(id); };
-  }, [hasRunning]);
+    // One question at a time; news that lands meanwhile is asked about once more after it.
+    let asking = false;
+    let again = false;
+    const tick = async () => {
+      if (asking) { again = true; return; }
+      asking = true;
+      do { again = false; await ask(); } while (again && alive);
+      asking = false;
+    };
+    // The first question once the listener is on, so no news falls between the two.
+    const off = listen(HELPER_CHANGED, () => void tick());
+    const first = () => { if (alive) void tick(); };
+    void off.then(first, first);
+    return () => { alive = false; void off.then((un) => un()).catch(() => {}); };
+  }, []);
 
   return null;
 }
