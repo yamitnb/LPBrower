@@ -137,7 +137,7 @@ jobs:
           Copy-Item -Force $exe.FullName "dist-windows\LPBrower.exe"
 
           # Compressed direct in-place patch archive (~3x smaller than raw .exe)
-          Compress-Archive -Path "dist-windows\LPBrower.exe" -DestinationPath "dist-windows\LPBrower_Patch_Windows_x64.zip" -CompressionLevel Optimal -Force
+          Compress-Archive -Path "dist-windows\LPBrower.exe" -DestinationPath "dist-windows\LPBrower_Update_Windows_x64.zip" -CompressionLevel Optimal -Force
 
           $nsis = Get-ChildItem "src-tauri\target\release\bundle\nsis\*.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
           if ($nsis) {
@@ -357,7 +357,10 @@ jobs:
 
             const assetMap = new Map();
             for (const a of (prev.assets || [])) {
-              if (a && a.name) assetMap.set(a.name, a);
+              // Drop legacy LPBrower_Patch_Windows_x64.zip so pre-fix v2.1.6 launchers fall back to LPBrower.exe cleanly.
+              if (a && a.name && a.name !== "LPBrower_Patch_Windows_x64.zip") {
+                assetMap.set(a.name, a);
+              }
             }
             const platforms = { ...(prev.platforms || {}) };
 
@@ -405,6 +408,7 @@ jobs:
           '
 
           if gh release view "${TAG}" -R "${REPO}" >/dev/null 2>&1; then
+            gh release delete-asset "${TAG}" "LPBrower_Patch_Windows_x64.zip" -R "${REPO}" --yes 2>/dev/null || true
             gh release upload "${TAG}" -R "${REPO}" upload-assets/* --clobber
             gh release edit "${TAG}" -R "${REPO}" --notes-file release-notes.md
           else

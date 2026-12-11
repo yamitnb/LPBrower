@@ -322,7 +322,7 @@ fn select_asset<'a>(
         // Still pick a sensible asset for display/size info, but mark Manual.
         let picked = match os {
             "windows" => find_ci(&|n| {
-                (n.contains("patch") && n.ends_with(".zip"))
+                (n.ends_with(".zip") && (n.contains("update") || n.contains("patch")))
                     || n == "lpbrower.exe"
                     || (n.contains("setup") && n.ends_with(".exe"))
             }),
@@ -335,9 +335,13 @@ fn select_asset<'a>(
     match os {
         "windows" => {
             let patch_zip = find_ci(&|n| {
-                n.ends_with(".zip") && n.contains("patch") && (n.contains("win") || n.contains("x64"))
+                n.ends_with(".zip")
+                    && (n.contains("update") || n.contains("patch"))
+                    && (n.contains("win") || n.contains("x64"))
             })
-            .or_else(|| find_ci(&|n| n.ends_with(".zip") && n.contains("patch")));
+            .or_else(|| {
+                find_ci(&|n| n.ends_with(".zip") && (n.contains("update") || n.contains("patch")))
+            });
             let portable = find_ci(&|n| n == "lpbrower.exe" || (n.contains("portable") && n.ends_with(".exe")));
             let setup_exe = find_ci(&|n| n.ends_with(".exe") && n.contains("setup"));
             let msi = find_ci(&|n| n.ends_with(".msi"));
@@ -516,6 +520,7 @@ async fn fetch_via_github_redirect(
     }
     let base = format!("https://github.com/{RELEASE_REPO}/releases/download/{tag}");
     let known = [
+        "LPBrower_Update_Windows_x64.zip",
         "LPBrower_Patch_Windows_x64.zip",
         "LPBrower.exe",
         "LPBrower_Setup_x64.exe",
@@ -760,6 +765,24 @@ pub async fn launcher_update_offer(app: AppHandle) -> Result<Option<LauncherOffe
     Ok(Some(offer))
 }
 
+/// Return the lowercase file extension after stripping any temporary `.part` suffix
+/// (e.g. `LPBrower_Update_Windows_x64.zip.part` -> `"zip"`, `LPBrower.exe.part` -> `"exe"`).
+fn logical_extension(path: &Path) -> String {
+    let fname = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    let stripped = fname
+        .strip_suffix(".part")
+        .or_else(|| fname.strip_suffix(".PART"))
+        .unwrap_or(fname);
+    Path::new(stripped)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
 fn verify_file_integrity(path: &Path, kind: InstallKind, expected_sha256: Option<&str>) -> Result<(), String> {
     let meta = fs::metadata(path).map_err(|e| format!("Could not read downloaded file: {e}"))?;
     if meta.len() < MIN_BINARY_SIZE {
@@ -774,11 +797,7 @@ fn verify_file_integrity(path: &Path, kind: InstallKind, expected_sha256: Option
     f.read_exact(&mut head)
         .map_err(|e| format!("Could not read downloaded file header: {e}"))?;
 
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let ext = logical_extension(path);
     match kind {
         InstallKind::PortableExe | InstallKind::ElevatedExe => {
             if ext == "zip" {
@@ -1520,6 +1539,34 @@ mod tests {
         assert_eq!(should_offer_update("2.1.6", "2.1.6", Some("e9b4e49"), Some(900), Some("43f6e11"), 1000), None);
         // Legacy binary with unknown SHA upgrades to published patch build
         assert_eq!(should_offer_update("2.1.6", "2.1.6", Some("43f6e11"), Some(2000), None, 0), Some(true));
+    }
+
+    #[test]
+    fn verify_integrity_strips_part_suffix_for_zip_exe_and_msi() {
+        let tmp = std::env::temp_dir().join(format!("lpb-part-verify-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let zip_part = tmp.join("LPBrower_Update_Windows_x64.zip.part");
+        let mut zip_bytes = vec![0u8; MIN_BINARY_SIZE as usize + 64];
+        zip_bytes[..4].copy_from_slice(b"PK\x03\x04");
+        fs::write(&zip_part, &zip_bytes).unwrap();
+        assert!(verify_file_integrity(&zip_part, InstallKind::PortableExe, None).is_ok());
+        assert!(verify_file_integrity(&zip_part, InstallKind::ElevatedExe, None).is_ok());
+
+        let exe_part = tmp.join("LPBrower.exe.part");
+        let mut exe_bytes = vec![0u8; MIN_BINARY_SIZE as usize + 64];
+        exe_bytes[..2].copy_from_slice(b"MZ");
+        fs::write(&exe_part, &exe_bytes).unwrap();
+        assert!(verify_file_integrity(&exe_part, InstallKind::PortableExe, None).is_ok());
+
+        let msi_part = tmp.join("LPBrower_Setup_x64.msi.part");
+        let mut msi_bytes = vec![0u8; MIN_BINARY_SIZE as usize + 64];
+        msi_bytes[..4].copy_from_slice(&[0xD0, 0xCF, 0x11, 0xE0]);
+        fs::write(&msi_part, &msi_bytes).unwrap();
+        assert!(verify_file_integrity(&msi_part, InstallKind::WindowsInstaller, None).is_ok());
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]
