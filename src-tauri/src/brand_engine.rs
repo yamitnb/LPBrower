@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 #[path = "ntp_template.rs"]
 mod ntp_template;
 
-const MARKER_FILE: &str = ".lpbrower-branded-v10";
+const MARKER_FILE: &str = ".lpbrower-branded-v11";
 
 #[cfg(windows)]
 const ICO_BYTES: &[u8] = include_bytes!("../icons/browser-icon.ico");
@@ -24,6 +24,7 @@ const ICO_BYTES: &[u8] = include_bytes!("../icons/browser-icon.ico");
 const ICNS_BYTES: &[u8] = include_bytes!("../icons/browser-icon.icns");
 const LP_PNG_16: &[u8] = include_bytes!("../../public/lp-browser-16.png");
 const LP_PNG_32: &[u8] = include_bytes!("../../public/lp-browser-32.png");
+const LP_PNG_32_MENU: &[u8] = include_bytes!("../../public/lp-browser-32-menu.png");
 const LP_PNG_64: &[u8] = include_bytes!("../../public/lp-browser-64.png");
 
 const START_PAGE_HTML: &str = r#"<!doctype html>
@@ -339,12 +340,12 @@ pub fn ensure_branded(engine_dir: &Path) {
             return;
         }
         if brand_macos_bundle(&app_bundle) {
-            if fs::write(&marker, "v10\n").is_err() {
+            if fs::write(&marker, "v11\n").is_err() {
                 if let Some(fb) = fallback_marker {
                     if let Some(parent) = fb.parent() {
                         let _ = fs::create_dir_all(parent);
                     }
-                    let _ = fs::write(&fb, "v10\n");
+                    let _ = fs::write(&fb, "v11\n");
                 }
             }
         }
@@ -408,7 +409,7 @@ pub fn ensure_branded(engine_dir: &Path) {
     }
 
     if all_ok {
-        let _ = fs::write(&marker, "v10\n");
+        let _ = fs::write(&marker, "v11\n");
     }
 }
 
@@ -439,7 +440,7 @@ fn macos_fallback_marker(app_bundle: &Path) -> Option<PathBuf> {
     }
     dirs::cache_dir().map(|c| {
         c.join(crate::store::APP_DIR_NAME)
-            .join(format!("branded-mac-v10-{h:016x}.marker"))
+            .join(format!("branded-mac-v11-{h:016x}.marker"))
     })
 }
 
@@ -1108,23 +1109,35 @@ fn patch_locales(engine_dir: &Path) {
 }
 
 fn patch_scale_paks(engine_dir: &Path) {
+    const PNG_SIG: &[u8] = b"\x89PNG\r\n\x1a\n";
     let p100 = engine_dir.join("chrome_100_percent.pak");
     if p100.is_file() {
-        let _ = patch_pak_v5(&p100, |rid, _| match rid {
-            // 697 = IDR_NTP_FAVICON (chrome://newtab tab icon),
-            // 15306 / 41292 = product logo 16px / chrome:// WebUI favicons,
-            // 15304 = product logo 32px.
-            697 | 15306 | 41292 => Some(LP_PNG_16.to_vec()),
-            15304 => Some(LP_PNG_32.to_vec()),
-            _ => None,
+        let _ = patch_pak_v5(&p100, |rid, raw| {
+            if !raw.starts_with(PNG_SIG) {
+                return None;
+            }
+            match rid {
+                // 697 = IDR_NTP_FAVICON (chrome://newtab tab icon),
+                // 13305 / 15306 = IDR_PRODUCT_LOGO_16,
+                // 39274 / 41292 = IDR_WEBUI_CHROME_FAVICON (chrome:// WebUI favicons),
+                // 13303 / 15304 = IDR_PRODUCT_LOGO_32.
+                697 | 13305 | 15306 | 39274 | 41292 => Some(LP_PNG_16.to_vec()),
+                13303 | 15304 => Some(LP_PNG_32.to_vec()),
+                _ => None,
+            }
         });
     }
     let p200 = engine_dir.join("chrome_200_percent.pak");
     if p200.is_file() {
-        let _ = patch_pak_v5(&p200, |rid, _| match rid {
-            697 | 15306 | 41292 => Some(LP_PNG_32.to_vec()),
-            15304 => Some(LP_PNG_64.to_vec()),
-            _ => None,
+        let _ = patch_pak_v5(&p200, |rid, raw| {
+            if !raw.starts_with(PNG_SIG) {
+                return None;
+            }
+            match rid {
+                697 | 13305 | 15306 | 39274 | 41292 => Some(LP_PNG_32.to_vec()),
+                13303 | 15304 => Some(LP_PNG_64.to_vec()),
+                _ => None,
+            }
         });
     }
 }
@@ -1202,6 +1215,145 @@ fn patch_resources_pak(res_dir: &Path) {
 
 fn utf16le(s: &str) -> Vec<u8> {
     s.encode_utf16().flat_map(|c| c.to_le_bytes()).collect()
+}
+
+fn png_crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffffu32;
+    for &b in bytes {
+        crc ^= b as u32;
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xedb8_8320u32 & mask);
+        }
+    }
+    !crc
+}
+
+/// Walk PNG chunks starting at `slice[0]` and return the exact total byte length
+/// through the `IEND` chunk if `slice` begins with a valid PNG within `max_len`.
+fn parse_png_len(slice: &[u8], max_len: usize) -> Option<usize> {
+    const PNG_SIG: &[u8] = b"\x89PNG\r\n\x1a\n";
+    let limit = slice.len().min(max_len);
+    if limit < 33 || !slice.starts_with(PNG_SIG) {
+        return None;
+    }
+    let mut off = 8usize;
+    let mut saw_ihdr = false;
+    while off + 12 <= limit {
+        let len = u32::from_be_bytes(slice[off..off + 4].try_into().ok()?) as usize;
+        let ctype = &slice[off + 4..off + 8];
+        let chunk_end = off.checked_add(12)?.checked_add(len)?;
+        if chunk_end > limit {
+            return None;
+        }
+        if !saw_ihdr {
+            if ctype != b"IHDR" || len != 13 {
+                return None;
+            }
+            saw_ihdr = true;
+        }
+        if ctype == b"IEND" {
+            return if len == 0 { Some(chunk_end) } else { None };
+        }
+        off = chunk_end;
+    }
+    None
+}
+
+/// Pad a valid PNG byte slice to exact length `target_len` by inserting a strictly
+/// spec-compliant ancillary PNG chunk (`tEXt` or `lpBr`) with valid IEEE CRC32
+/// right before the trailing 12-byte `IEND` chunk.
+fn pad_png_exact(png: &[u8], target_len: usize) -> Option<Vec<u8>> {
+    const IEND_CHUNK: &[u8] = &[0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82];
+    if png.len() < 33 || !png.ends_with(IEND_CHUNK) {
+        return None;
+    }
+    if png.len() == target_len {
+        return Some(png.to_vec());
+    }
+    if target_len < png.len() + 12 {
+        return None;
+    }
+    let pad = target_len - png.len() - 12;
+    let body = &png[..png.len() - 12];
+    let mut out = Vec::with_capacity(target_len);
+    out.extend_from_slice(body);
+    out.extend_from_slice(&(pad as u32).to_be_bytes());
+    let crc_start = out.len();
+    if pad >= 10 {
+        out.extend_from_slice(b"tEXt");
+        out.extend_from_slice(b"LPBrowser\0");
+        out.extend(std::iter::repeat(b' ').take(pad - 10));
+    } else {
+        out.extend_from_slice(b"lpBr");
+        out.extend(std::iter::repeat(0u8).take(pad));
+    }
+    let crc = png_crc32(&out[crc_start..]);
+    out.extend_from_slice(&crc.to_be_bytes());
+    out.extend_from_slice(IEND_CHUNK);
+    debug_assert_eq!(out.len(), target_len);
+    Some(out)
+}
+
+fn build_context_menu_png(target_len: usize) -> Option<Vec<u8>> {
+    pad_png_exact(LP_PNG_32_MENU, target_len).or_else(|| pad_png_exact(LP_PNG_16, target_len))
+}
+
+/// Replace the compiled-in 32x32 ShardBrowser PNG icon displayed next to
+/// "Human Type" and "Fill with generated" in the browser right-click context menu.
+/// Preserves the exact byte length so the binary's `sizeof(...)` constant remains valid
+/// across Windows (`chrome.dll`), macOS (`ShardX Framework`), and Linux (`chrome`).
+fn patch_context_menu_icon(data: &mut [u8]) -> bool {
+    const PNG_32X32_HDR: &[u8] =
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x20\x00\x00\x00\x20";
+    const MAX_ICON_BYTES: usize = 16_384;
+    // Known ShardBrowser 32x32 menu icon IDAT CRC32 (`0x0a35634f`) and Adobe XMP dimension tag.
+    const SHARD_IDAT_CRC: &[u8] = &0x0a35_634fu32.to_be_bytes();
+
+    let human_type_u16 = utf16le("Human Type\0");
+    let human_type_pos = find_subslice(data, &human_type_u16);
+
+    let mut candidates: Vec<(usize, usize)> = Vec::new();
+    let mut from = 0usize;
+    while let Some(rel) = find_subslice(&data[from..], PNG_32X32_HDR) {
+        let pos = from + rel;
+        if let Some(len) = parse_png_len(&data[pos..], MAX_ICON_BYTES) {
+            candidates.push((pos, len));
+            from = pos + len;
+        } else {
+            from = pos + 8;
+        }
+    }
+
+    if candidates.is_empty() {
+        return false;
+    }
+
+    let single_with_menu = candidates.len() == 1 && human_type_pos.is_some();
+    let mut modified = false;
+
+    for (pos, orig_len) in candidates {
+        let end = pos + orig_len;
+        let slice = &data[pos..end];
+        let near_human_type = human_type_pos.is_some_and(|ht| ht >= end && ht - end <= 16_384);
+        let matches_shard_sig = find_subslice(slice, SHARD_IDAT_CRC).is_some()
+            || (find_subslice(slice, b"XML:com.adobe.xmp").is_some()
+                && find_subslice(slice, b"<exif:PixelXDimension>1024</exif:PixelXDimension>").is_some())
+            || find_subslice(slice, b"tEXtLPBrowser\0").is_some();
+
+        if !(near_human_type || matches_shard_sig || single_with_menu) {
+            continue;
+        }
+
+        if let Some(replacement) = build_context_menu_png(orig_len) {
+            if slice != replacement.as_slice() {
+                data[pos..end].copy_from_slice(&replacement);
+                modified = true;
+            }
+        }
+    }
+
+    modified
 }
 
 fn patch_chrome_dll(dll_path: &Path) -> std::io::Result<()> {
@@ -1306,6 +1458,11 @@ fn patch_chrome_dll(dll_path: &Path) -> std::io::Result<()> {
                 modified = true;
             }
         }
+    }
+
+    // 6. Embedded 32x32 context menu icon ("Human Type" / "Fill with generated")
+    if patch_context_menu_icon(&mut data) {
+        modified = true;
     }
 
     if modified {
@@ -1959,5 +2116,45 @@ mod tests {
 
         // Best-effort upgrade of the local runtime when no browser process locks it.
         ensure_branded(&rt_dir);
+    }
+
+    #[test]
+    fn context_menu_icon_patch_preserves_exact_png_length_and_is_idempotent() {
+        // Build a synthetic 1887-byte valid 32x32 PNG mimicking ShardBrowser's embedded menu icon.
+        let orig = pad_png_exact(LP_PNG_32_MENU, 1887).unwrap();
+        assert_eq!(orig.len(), 1887);
+        assert_eq!(parse_png_len(&orig, 16_384), Some(1887));
+
+        // Corrupt a few payload bytes to simulate the original purple ShardBrowser PNG (different from LP_PNG_32_MENU).
+        let mut fake_shard_png = orig.clone();
+        // Flip the tEXt marker into Adobe XMP signature so it isn't already branded.
+        let marker_pos = find_subslice(&fake_shard_png, b"tEXtLPBrowser\0").unwrap();
+        fake_shard_png[marker_pos..marker_pos + 14].copy_from_slice(b"tEXtShardIcon\0");
+
+        // Case 1: Windows/Linux layout — 32x32 PNG placed directly before UTF-16LE "Human Type\0"
+        let mut win_bin = Vec::new();
+        win_bin.extend_from_slice(b"HEADER_PAD");
+        let png_off = win_bin.len();
+        win_bin.extend_from_slice(&fake_shard_png);
+        win_bin.extend_from_slice(&[0u8; 9]);
+        win_bin.extend_from_slice(&utf16le("Human Type\0"));
+        win_bin.extend_from_slice(&utf16le("Fill with generated\0"));
+
+        assert!(patch_context_menu_icon(&mut win_bin));
+        assert_eq!(parse_png_len(&win_bin[png_off..], 16_384), Some(1887));
+        assert!(find_subslice(&win_bin[png_off..png_off + 1887], b"tEXtLPBrowser\0").is_some());
+        // Second pass must be a no-op (idempotent).
+        assert!(!patch_context_menu_icon(&mut win_bin));
+
+        // Case 2: macOS Mach-O layout — PNG in __TEXT,__const far away from UTF-16LE "Human Type\0"
+        let mut mac_bin = Vec::new();
+        mac_bin.extend_from_slice(&fake_shard_png);
+        mac_bin.extend(std::iter::repeat(0x90u8).take(64 * 1024));
+        mac_bin.extend_from_slice(&utf16le("Human Type\0"));
+
+        assert!(patch_context_menu_icon(&mut mac_bin));
+        assert_eq!(parse_png_len(&mac_bin, 16_384), Some(1887));
+        assert!(find_subslice(&mac_bin[..1887], b"tEXtLPBrowser\0").is_some());
+        assert!(!patch_context_menu_icon(&mut mac_bin));
     }
 }
