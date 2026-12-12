@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 #[path = "ntp_template.rs"]
 mod ntp_template;
 
-const MARKER_FILE: &str = ".lpbrower-branded-v11";
+const MARKER_FILE: &str = ".lpbrower-branded-v12";
 
 #[cfg(windows)]
 const ICO_BYTES: &[u8] = include_bytes!("../icons/browser-icon.ico");
@@ -340,12 +340,12 @@ pub fn ensure_branded(engine_dir: &Path) {
             return;
         }
         if brand_macos_bundle(&app_bundle) {
-            if fs::write(&marker, "v11\n").is_err() {
+            if fs::write(&marker, "v12\n").is_err() {
                 if let Some(fb) = fallback_marker {
                     if let Some(parent) = fb.parent() {
                         let _ = fs::create_dir_all(parent);
                     }
-                    let _ = fs::write(&fb, "v11\n");
+                    let _ = fs::write(&fb, "v12\n");
                 }
             }
         }
@@ -409,7 +409,7 @@ pub fn ensure_branded(engine_dir: &Path) {
     }
 
     if all_ok {
-        let _ = fs::write(&marker, "v11\n");
+        let _ = fs::write(&marker, "v12\n");
     }
 }
 
@@ -440,7 +440,7 @@ fn macos_fallback_marker(app_bundle: &Path) -> Option<PathBuf> {
     }
     dirs::cache_dir().map(|c| {
         c.join(crate::store::APP_DIR_NAME)
-            .join(format!("branded-mac-v11-{h:016x}.marker"))
+            .join(format!("branded-mac-v12-{h:016x}.marker"))
     })
 }
 
@@ -1185,27 +1185,34 @@ fn patch_resources_pak(res_dir: &Path) {
     };
 
     let _ = patch_pak_v5(&pak, |_rid, raw| {
-        if raw.len() < 10 || raw.len() > 160_000 || raw[0] != 0x1f || raw[1] != 0x8b {
+        if raw.len() < 10 || raw.len() > 240_000 || raw[0] != 0x1f || raw[1] != 0x8b {
             return None;
         }
         let dec = gunzip_bytes(raw)?;
-        if find_subslice(&dec, b"<ntp-app></ntp-app>").is_some()
-            || find_subslice(&dec, b"LPBROWER_NTP_MAIN_HTML").is_some()
+        if find_subslice(&dec, b"LPBROWER_NTP_MAIN_HTML").is_some()
+            || find_subslice(&dec, b"<ntp-app></ntp-app>").is_some()
+            || (find_subslice(&dec, b"<ntp-app").is_some()
+                && find_subslice(&dec, b"src=\"new_tab_page.js\"").is_some())
         {
             return Some(main_html_gz.clone());
         }
-        if find_subslice(&dec, b"<cr-most-visited></cr-most-visited>").is_some()
-            || find_subslice(&dec, b"LPBROWER_NTP_3P_HTML").is_some()
+        if find_subslice(&dec, b"LPBROWER_NTP_3P_HTML").is_some()
+            || find_subslice(&dec, b"<cr-most-visited></cr-most-visited>").is_some()
+            || (find_subslice(&dec, b"<cr-most-visited").is_some()
+                && find_subslice(&dec, b"src=\"new_tab_page_third_party.js\"").is_some())
         {
             return Some(tp_html_gz.clone());
         }
-        if find_subslice(&dec, b"recordSparseValueWithPersistentHash,recordVoiceAction").is_some()
-            || find_subslice(&dec, b"LPBROWER_NTP_MAIN_JS").is_some()
+        if find_subslice(&dec, b"LPBROWER_NTP_MAIN_JS").is_some()
+            || find_subslice(&dec, b"recordSparseValueWithPersistentHash,recordVoiceAction").is_some()
+            || (find_subslice(&dec, b"newTabPageProxyFactory").is_some()
+                && find_subslice(&dec, b"recordSparseValueWithPersistentHash").is_some()
+                && find_subslice(&dec, b"recordVoiceAction").is_some())
         {
             return Some(main_js_gz.clone());
         }
-        if find_subslice(&dec, b"mostVisitedElement.theme=theme.mostVisited").is_some()
-            || find_subslice(&dec, b"LPBROWER_NTP_3P_JS").is_some()
+        if find_subslice(&dec, b"LPBROWER_NTP_3P_JS").is_some()
+            || find_subslice(&dec, b"mostVisitedElement.theme=theme.mostVisited").is_some()
         {
             return Some(tp_js_gz.clone());
         }
@@ -1947,8 +1954,9 @@ mod tests {
         let pak = make_pak_v5(&[(101, b"About ShardBrowser and ShardX")]);
         fs::write(fw_lproj.join("locale.pak"), &pak).unwrap();
 
-        let fake_ntp_html = gzip_bytes(b"<!doctype html><body><ntp-app></ntp-app><script type=\"module\" src=\"new_tab_page.js\"></script></body>").unwrap();
-        let fake_ntp_js = gzip_bytes(b"export {recordSparseValueWithPersistentHash,recordVoiceAction};").unwrap();
+        // Simulate Chromium 159's slotted <ntp-app> HTML + updated exports tail in new_tab_page.js
+        let fake_ntp_html = gzip_bytes(b"<!doctype html><body><ntp-app><iframe id=\"backgroundImage\" slot=\"backgroundImage\" src=\"$i18nRaw{backgroundImageUrl}\"></iframe></ntp-app><script type=\"module\" src=\"new_tab_page.js\"></script></body>").unwrap();
+        let fake_ntp_js = gzip_bytes(b"export {browserProxyFactory$3 as newTabPageProxyFactory,recordSparseValueWithPersistentHash,recordThreadsRailExpandedAction,recordVoiceAction};").unwrap();
         let res_pak = make_pak_v5(&[(693, &fake_ntp_html), (698, &fake_ntp_js)]);
         fs::write(fw_ver.join("Resources").join("resources.pak"), &res_pak).unwrap();
 
