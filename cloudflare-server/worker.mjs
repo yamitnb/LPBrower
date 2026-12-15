@@ -2579,7 +2579,7 @@ export default {
           JSON.stringify({
             name: "LPBrowser Cloud — Quản lý Hồ sơ & Bản quyền Key",
             short_name: "LPBrowser Cloud",
-            description: "Hệ thống quản lý người dùng, cấp mã Key và đồng bộ hồ sơ trình duyệt LPBrowser đám mây tại brower.phamlam.io.vn.",
+            description: "Hệ thống quản lý người dùng, cấp mã Key và đồng bộ hồ sơ trình duyệt LPBrowser đám mây tại browser.phamlam.io.vn.",
             start_url: "/",
             display: "standalone",
             background_color: "#0b1120",

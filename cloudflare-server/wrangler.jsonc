@@ -6,6 +6,10 @@
   "workers_dev": true,
   "routes": [
     {
+      "pattern": "browser.phamlam.io.vn",
+      "custom_domain": true
+    },
+    {
       "pattern": "brower.phamlam.io.vn",
       "custom_domain": true
     }

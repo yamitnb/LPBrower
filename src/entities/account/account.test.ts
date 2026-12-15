@@ -21,7 +21,7 @@ const readRepo = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 
 describe("account authentication, fixed cloud server & software key management", () => {
   it("connects exclusively to the default Cloudflare sync server with no server switcher in AccountGate", () => {
-    assert.equal(DEFAULT_CLOUD_SERVER, "https://brower.phamlam.io.vn");
+    assert.equal(DEFAULT_CLOUD_SERVER, "https://browser.phamlam.io.vn");
     const rustAccount = readRepo("src-tauri/src/account.rs");
     assert.ok(
       rustAccount.includes(`pub const DEFAULT_SERVER_URL: &str = "${DEFAULT_CLOUD_SERVER}";`),

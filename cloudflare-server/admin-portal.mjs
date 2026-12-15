@@ -1,6 +1,6 @@
 /**
  * LPBrowser Cloud — Self-contained Web Admin & License Key Management Portal
- * Served directly at GET / on https://brower.phamlam.io.vn
+ * Served directly at GET / on https://browser.phamlam.io.vn
  */
 
 const ICON_64_B64 =
@@ -45,38 +45,38 @@ const PORTAL_HTML = `<!DOCTYPE html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>LPBrowser Cloud — Cổng Đăng nhập, Quản lý Hồ sơ &amp; Bản quyền Key</title>
-  <meta name="description" content="Hệ thống LPBrowser Cloud tại brower.phamlam.io.vn — Quản lý tài khoản người dùng, cấp và gia hạn mã Key phần mềm, đồng bộ hồ sơ trình duyệt đa thiết bị với Proxy SOCKS5 &amp; UDP an toàn." />
-  <meta name="keywords" content="LPBrowser, LPBrowser Cloud, trình duyệt chống nhận diện, antidetect browser, đồng bộ hồ sơ đám mây, quản lý key phần mềm, proxy SOCKS5 UDP, brower.phamlam.io.vn" />
+  <meta name="description" content="Hệ thống LPBrowser Cloud tại browser.phamlam.io.vn — Quản lý tài khoản người dùng, cấp và gia hạn mã Key phần mềm, đồng bộ hồ sơ trình duyệt đa thiết bị với Proxy SOCKS5 &amp; UDP an toàn." />
+  <meta name="keywords" content="LPBrowser, LPBrowser Cloud, trình duyệt chống nhận diện, antidetect browser, đồng bộ hồ sơ đám mây, quản lý key phần mềm, proxy SOCKS5 UDP, browser.phamlam.io.vn" />
   <meta name="author" content="LPBrowser Team" />
   <meta name="application-name" content="LPBrowser Cloud" />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#0284c7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)" />
-  <link rel="canonical" href="https://brower.phamlam.io.vn/" />
-  <link rel="icon" type="image/png" href="https://brower.phamlam.io.vn/favicon.png?v=2" />
-  <link rel="apple-touch-icon" href="https://brower.phamlam.io.vn/favicon.png?v=2" />
+  <link rel="canonical" href="https://browser.phamlam.io.vn/" />
+  <link rel="icon" type="image/png" href="https://browser.phamlam.io.vn/favicon.png?v=2" />
+  <link rel="apple-touch-icon" href="https://browser.phamlam.io.vn/favicon.png?v=2" />
   <link rel="manifest" href="/site.webmanifest" />
 
   <!-- Open Graph / Facebook / Zalo / Telegram -->
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="vi_VN" />
   <meta property="og:site_name" content="LPBrowser Cloud" />
-  <meta property="og:url" content="https://brower.phamlam.io.vn/" />
+  <meta property="og:url" content="https://browser.phamlam.io.vn/" />
   <meta property="og:title" content="LPBrowser Cloud — Quản lý Hồ sơ Trình duyệt &amp; Bản quyền Đám mây" />
-  <meta property="og:description" content="Cấp tài khoản, gia hạn mã Key và đồng bộ hồ sơ trình duyệt đa thiết bị an toàn, hỗ trợ Proxy SOCKS5/UDP và tách biệt dữ liệu theo từng người dùng tại brower.phamlam.io.vn." />
-  <meta property="og:image" content="https://brower.phamlam.io.vn/og-image.jpg" />
-  <meta property="og:image:secure_url" content="https://brower.phamlam.io.vn/og-image.jpg" />
+  <meta property="og:description" content="Cấp tài khoản, gia hạn mã Key và đồng bộ hồ sơ trình duyệt đa thiết bị an toàn, hỗ trợ Proxy SOCKS5/UDP và tách biệt dữ liệu theo từng người dùng tại browser.phamlam.io.vn." />
+  <meta property="og:image" content="https://browser.phamlam.io.vn/og-image.jpg" />
+  <meta property="og:image:secure_url" content="https://browser.phamlam.io.vn/og-image.jpg" />
   <meta property="og:image:type" content="image/jpeg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="LPBrowser Cloud — Nền tảng Quản lý Hồ sơ Trình duyệt &amp; Bản quyền Đám mây tại brower.phamlam.io.vn" />
+  <meta property="og:image:alt" content="LPBrowser Cloud — Nền tảng Quản lý Hồ sơ Trình duyệt &amp; Bản quyền Đám mây tại browser.phamlam.io.vn" />
 
   <!-- Twitter / X Card -->
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:url" content="https://brower.phamlam.io.vn/" />
+  <meta name="twitter:url" content="https://browser.phamlam.io.vn/" />
   <meta name="twitter:title" content="LPBrowser Cloud — Quản lý Hồ sơ Trình duyệt &amp; Bản quyền Đám mây" />
-  <meta name="twitter:description" content="Cổng đăng nhập quản trị, cấp Key bản quyền và đồng bộ hồ sơ trình duyệt LPBrowser đám mây tại brower.phamlam.io.vn." />
-  <meta name="twitter:image" content="https://brower.phamlam.io.vn/og-image.jpg" />
+  <meta name="twitter:description" content="Cổng đăng nhập quản trị, cấp Key bản quyền và đồng bộ hồ sơ trình duyệt LPBrowser đám mây tại browser.phamlam.io.vn." />
+  <meta name="twitter:image" content="https://browser.phamlam.io.vn/og-image.jpg" />
   <meta name="twitter:image:alt" content="LPBrowser Cloud — Nền tảng Quản lý Hồ sơ Trình duyệt &amp; Bản quyền Đám mây" />
 
   <!-- Structured Data (JSON-LD) -->
@@ -85,8 +85,8 @@ const PORTAL_HTML = `<!DOCTYPE html>
     "@context": "https://schema.org",
     "@type": "WebApplication",
     "name": "LPBrowser Cloud",
-    "url": "https://brower.phamlam.io.vn/",
-    "image": "https://brower.phamlam.io.vn/og-image.jpg",
+    "url": "https://browser.phamlam.io.vn/",
+    "image": "https://browser.phamlam.io.vn/og-image.jpg",
     "description": "Hệ thống quản lý người dùng, cấp và gia hạn mã Key phần mềm, đồng bộ hồ sơ trình duyệt đa thiết bị an toàn trên hạ tầng Cloudflare.",
     "applicationCategory": "BusinessApplication",
     "operatingSystem": "Windows, macOS",
@@ -1899,7 +1899,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
         </div>
         <div class="live-pill">
           <span class="pulse-dot" aria-hidden="true"></span>
-          <span id="stageHealthText">brower.phamlam.io.vn — Đang kiểm tra…</span>
+          <span id="stageHealthText">browser.phamlam.io.vn — Đang kiểm tra…</span>
         </div>
       </div>
 
@@ -1996,7 +1996,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
         <div class="server-box">
           <div class="server-box-meta">
             <span class="server-box-label">Máy chủ mặc định</span>
-            <span class="server-box-url">https://brower.phamlam.io.vn</span>
+            <span class="server-box-url">https://browser.phamlam.io.vn</span>
           </div>
           <button id="copyServerBtn" type="button" class="btn btn-outline btn-xs"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><path d="M7.5 14.5C7.5 11.2002 7.5 9.55025 8.52513 8.52513C9.55025 7.5 11.2002 7.5 14.5 7.5C17.7998 7.5 19.4497 7.5 20.4749 8.52513C21.5 9.55025 21.5 11.2002 21.5 14.5C21.5 17.7998 21.5 19.4497 20.4749 20.4749C19.4497 21.5 17.7998 21.5 14.5 21.5C11.2002 21.5 9.55025 21.5 8.52513 20.4749C7.5 19.4497 7.5 17.7998 7.5 14.5Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/><path d="M7.5 16.5C6.10355 16.5 5.40533 16.5 4.84402 16.3036C3.83866 15.9518 3.0482 15.1613 2.69641 14.156C2.5 13.5947 2.5 12.8964 2.5 11.5V9.5C2.5 6.20017 2.5 4.55025 3.52513 3.52513C4.55025 2.5 6.20017 2.5 9.5 2.5H11.5C12.8964 2.5 13.5947 2.5 14.156 2.69641C15.1613 3.0482 15.9518 3.83866 16.3036 4.84402C16.5 5.40533 16.5 6.10355 16.5 7.5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg><span>Sao chép link</span></button>
         </div>
@@ -2329,7 +2329,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
       }
       if ($("copyServerBtn")) {
         $("copyServerBtn").addEventListener("click", () => {
-          copyText("https://brower.phamlam.io.vn", "Đã sao chép link máy chủ https://brower.phamlam.io.vn");
+          copyText("https://browser.phamlam.io.vn", "Đã sao chép link máy chủ https://browser.phamlam.io.vn");
         });
       }
       (async () => {
@@ -2340,10 +2340,10 @@ const PORTAL_HTML = `<!DOCTYPE html>
           const r = await fetch("/health", { cache: "no-store" });
           const ms = Math.max(1, Math.round(performance.now() - t0));
           el.textContent = r.ok
-            ? "brower.phamlam.io.vn — Trực tuyến (" + ms + " ms)"
-            : "brower.phamlam.io.vn — Đang kết nối";
+            ? "browser.phamlam.io.vn — Trực tuyến (" + ms + " ms)"
+            : "browser.phamlam.io.vn — Đang kết nối";
         } catch {
-          el.textContent = "brower.phamlam.io.vn — Đang ngoại tuyến";
+          el.textContent = "browser.phamlam.io.vn — Đang ngoại tuyến";
         }
       })();
 
@@ -3378,7 +3378,7 @@ const PORTAL_HTML = `<!DOCTYPE html>
           '<div><div style="font-size:12px;font-weight:600;color:var(--color-ink-2);margin-bottom:4px;">Quyền hạn tính năng (Rules)</div>' +
             renderRulePills(user.rules, true) +
           '</div>' +
-          '<p class="field-hint" style="margin:0;">Gửi thông tin này cho khách hàng. Ứng dụng LPBrowser tự động kết nối máy chủ https://brower.phamlam.io.vn, người dùng có thể đăng nhập bằng Tên đăng nhập hoặc Email.</p>';
+          '<p class="field-hint" style="margin:0;">Gửi thông tin này cho khách hàng. Ứng dụng LPBrowser tự động kết nối máy chủ https://browser.phamlam.io.vn, người dùng có thể đăng nhập bằng Tên đăng nhập hoặc Email.</p>';
 
         $("modalFoot").innerHTML =
           '<button id="copySlipBtn" type="button" class="btn btn-primary">Sao chép phiếu bàn giao</button>' +

@@ -18,15 +18,20 @@ use crate::store;
 /// can read or write any user's profiles.
 pub const UNAUTH_WORKSPACE: &str = "_logged_out";
 
-pub const DEFAULT_SERVER_URL: &str = "https://brower.phamlam.io.vn";
+pub const DEFAULT_SERVER_URL: &str = "https://browser.phamlam.io.vn";
 const LEGACY_WORKERS_HOST: &str = "lpbrowser-sync.msngan.workers.dev";
+const LEGACY_TYPO_HOST: &str = "brower.phamlam.io.vn";
 
-/// Rewrite the retired `*.workers.dev` default hostname onto the canonical custom domain.
+/// Rewrite retired default hostnames (`*.workers.dev`, `brower.phamlam.io.vn`)
+/// onto the canonical custom domain `https://browser.phamlam.io.vn`.
 pub fn canonical_server_url(raw: &str) -> String {
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.eq_ignore_ascii_case("https://lpbrowser-sync.msngan.workers.dev")
         || trimmed.eq_ignore_ascii_case("http://lpbrowser-sync.msngan.workers.dev")
         || trimmed.eq_ignore_ascii_case(LEGACY_WORKERS_HOST)
+        || trimmed.eq_ignore_ascii_case("https://brower.phamlam.io.vn")
+        || trimmed.eq_ignore_ascii_case("http://brower.phamlam.io.vn")
+        || trimmed.eq_ignore_ascii_case(LEGACY_TYPO_HOST)
     {
         return DEFAULT_SERVER_URL.to_string();
     }

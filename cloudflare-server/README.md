@@ -1,8 +1,8 @@
 # LPBrowser Cloud Sync — 100% Serverless Cloudflare Backend
 
-Backend đồng bộ đám mây, quản lý người dùng và cấp Key bản quyền độc lập cho **LPBrowser**, chạy hoàn toàn serverless trên **Cloudflare** tại **`https://brower.phamlam.io.vn`**:
+Backend đồng bộ đám mây, quản lý người dùng và cấp Key bản quyền độc lập cho **LPBrowser**, chạy hoàn toàn serverless trên **Cloudflare** tại **`https://browser.phamlam.io.vn`**:
 
-- **Web Quản lý Người dùng & Cấp Key** (`admin-portal.mjs`): Giao diện quản trị trực tiếp trên trình duyệt tại `https://brower.phamlam.io.vn/` (`/admin`, `/login`) — đăng nhập bằng Username hoặc Email, cấp tài khoản kèm mã Key `LPB-XXXX-XXXX-XXXX`, gia hạn thời hạn sử dụng (`expires_at`), giới hạn số hồ sơ (`max_profiles`), khóa/mở tài khoản và sao chép phiếu bàn giao 1 chạm.
+- **Web Quản lý Người dùng & Cấp Key** (`admin-portal.mjs`): Giao diện quản trị trực tiếp trên trình duyệt tại `https://browser.phamlam.io.vn/` (`/admin`, `/login`) — đăng nhập bằng Username hoặc Email, cấp tài khoản kèm mã Key `LPB-XXXX-XXXX-XXXX`, gia hạn thời hạn sử dụng (`expires_at`), giới hạn số hồ sơ (`max_profiles`), khóa/mở tài khoản và sao chép phiếu bàn giao 1 chạm.
 - **Cloudflare Workers** (`worker.mjs`): Xử lý xác thực tài khoản (`PBKDF2-HMAC-SHA256`), quản trị user độc lập (`/admin/users`), và API đồng bộ cá nhân hóa (`/me/*`).
 - **Cloudflare D1** (`schema.sql`): Cơ sở dữ liệu SQLite phân tách dữ liệu **tuyệt đối theo từng `user_id`** (`profiles`, `proxies`, `folders`, `items`, `leases`, `user_sessions`).
 - **Cloudflare Durable Objects**:

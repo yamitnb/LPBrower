@@ -1072,7 +1072,7 @@ export const handlers: Record<string, Handler> = {
     const signedOut = Boolean((window as { __shardxMockSignedOut?: boolean }).__shardxMockSignedOut);
     const acc = state.account ?? {
       session: signedOut ? null : {
-        server: "https://brower.phamlam.io.vn",
+        server: "https://browser.phamlam.io.vn",
         team_id: "lpbrowser-cloud",
         team_name: "LPBrowser Cloud",
         user_id: "admin",
@@ -1081,7 +1081,7 @@ export const handlers: Record<string, Handler> = {
         admin: true,
         workspace_key: "",
       },
-      last_server: "https://brower.phamlam.io.vn",
+      last_server: "https://browser.phamlam.io.vn",
       last_username: "admin",
       password: "admin123",
     };
@@ -1096,7 +1096,7 @@ export const handlers: Record<string, Handler> = {
   },
   account_login: async ({ server, username, password }, ctx) => {
     await sleep(200);
-    const srv = String(server ?? "").trim() || "https://brower.phamlam.io.vn";
+    const srv = String(server ?? "").trim() || "https://browser.phamlam.io.vn";
     const user = String(username ?? "").trim().toLowerCase();
     const pwd = String(password ?? "");
     if (!user || !pwd) throw "auth_invalid_credentials";

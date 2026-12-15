@@ -143,7 +143,7 @@ export const DASHBOARD_URL = withUtm("https://dashboard.shardx.com/");
 export const GH_REPO_URL = "https://github.com/yamitnb/LPBrower";
 
 // The product site; utm_content names the place in the launcher the click came from.
-export const SITE_HOST = "brower.phamlam.io.vn";
+export const SITE_HOST = "browser.phamlam.io.vn";
 export const siteUrl = (placement: string) =>
   `https://${SITE_HOST}/?utm_source=launcher&utm_medium=app&utm_campaign=LPBrowser&utm_content=${placement}`;
 

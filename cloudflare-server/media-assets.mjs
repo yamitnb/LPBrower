@@ -1,5 +1,5 @@
 /**
- * Pre-optimized static visual assets for LPBrowser Cloud (brower.phamlam.io.vn)
+ * Pre-optimized static visual assets for LPBrowser Cloud (browser.phamlam.io.vn)
  * - /hero-visual.jpg (960x540 login hero artwork)
  * - /og-image.jpg (1200x630 Open Graph / Facebook / Zalo / Telegram / Twitter card)
  */

@@ -1,4 +1,4 @@
-export const DEFAULT_CLOUD_SERVER = "https://brower.phamlam.io.vn";
+export const DEFAULT_CLOUD_SERVER = "https://browser.phamlam.io.vn";
 
 export type PlanTier = "trial" | "starter" | "pro" | "business" | "vip" | "lifetime";
 
