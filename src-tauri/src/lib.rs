@@ -1,6 +1,7 @@
 // ShardBrowser Launcher — Tauri backend.
 
 mod account;
+mod cloud_sync;
 mod adblock;
 mod profile_icon;
 mod shortcut;
@@ -3901,6 +3902,11 @@ pub fn run() {
             sync_set_device_name,
             profile_sync_set,
             profile_sync_take,
+            cloud_sync::cloud_sync_get_config,
+            cloud_sync::cloud_sync_save_config,
+            cloud_sync::cloud_sync_test_connection,
+            cloud_sync::cloud_sync_google_connect,
+            cloud_sync::cloud_sync_google_disconnect,
             ps_available_count,
             ps_resi_isps,
             ps_calculate,

@@ -14,8 +14,7 @@ import { SyncStatusWord, syncError, useSync, useSyncLine, type SyncKinds, type S
 import { useCreateTeam } from "../../../features/create-team";
 import { ConnectServerForm, DeviceNameDialog, DisconnectDialog, TeamServerPicker, copyInvite, syncNow } from "../../../features/sync-setup";
 import { SettingRow, SettingsGroup } from "../SettingRow";
-
-const hostOf = (url: string) => { try { return new URL(url).host; } catch { return url; } };
+import { CloudProviderCard, friendlySyncHost, isVirtualCloudServer } from "./CloudProviderCard";
 
 /// Once no dialog is left open, puts the keyboard on `target()` if what held it
 /// went with the view it was in (connecting or disconnecting swaps them).
@@ -55,10 +54,11 @@ export function SyncSection() {
       : <LoadingRows rows={3} rowHeight={56} />;
   }
   return (
-    <>
+    <div className="flex flex-col gap-[32px]">
+      <CloudProviderCard />
       {state.connection ? <Connected state={state} onDisconnect={() => setAsking(true)} /> : <NotConnected />}
       {life.mounted && <DisconnectDialog key={life.session} open={asking} onClose={() => setAsking(false)} />}
-    </>
+    </div>
   );
 }
 
@@ -96,7 +96,8 @@ function Connected({ state, onDisconnect }: { state: SyncState; onDisconnect: ()
   const [renaming, setRenaming] = useState(false);
   const renameLife = useDialogLife(renaming);
   const team = useSpace((s) => s.state?.teams.find((x) => x.id === conn.teamId));
-  const host = hostOf(conn.server);
+  const externalCloud = isVirtualCloudServer(conn.server);
+  const host = friendlySyncHost(conn.server, t);
   const error = status.state === "error";
   return (
     <div data-sync="on" className="flex flex-col gap-[32px]">
@@ -104,10 +105,24 @@ function Connected({ state, onDisconnect }: { state: SyncState; onDisconnect: ()
         <SettingRow
           id="sync-server"
           title={t("sync.serverRow")}
-          help={conn.own ? t("sync.serverOwn", { host }) : team ? t("sync.serverTeam", { team: team.name, host }) : t("sync.serverOther", { host })}
-          control={({ helpId }) => (
-            <Button variant="neutral" mode="stroke" size="xsmall" aria-describedby={helpId} onClick={onDisconnect}>{t("sync.disconnect")}</Button>
-          )}
+          help={
+            externalCloud
+              ? t("cloudSync.connectedExternalHelp", { host })
+              : conn.own
+                ? t("sync.serverOwn", { host })
+                : team
+                  ? t("sync.serverTeam", { team: team.name, host })
+                  : t("sync.serverOther", { host })
+          }
+          control={
+            externalCloud
+              ? undefined
+              : ({ helpId }) => (
+                  <Button variant="neutral" mode="stroke" size="xsmall" aria-describedby={helpId} onClick={onDisconnect}>
+                    {t("sync.disconnect")}
+                  </Button>
+                )
+          }
         />
         <SettingRow
           id="sync-device"
@@ -117,16 +132,18 @@ function Connected({ state, onDisconnect }: { state: SyncState; onDisconnect: ()
             <Button variant="neutral" mode="stroke" size="xsmall" aria-describedby={helpId} onClick={() => setRenaming(true)}>{t("sync.deviceRename")}</Button>
           )}
         />
-        <SettingRow
-          id="sync-others"
-          title={t("sync.othersRow")}
-          help={t("sync.othersHelp")}
-          control={({ helpId }) => (
-            <Button variant="neutral" mode="stroke" size="xsmall" aria-describedby={helpId} leftIcon={<CopyIcon className="size-3.5" />} onClick={() => void copyInvite()}>
-              {t("sync.copyInvite")}
-            </Button>
-          )}
-        />
+        {!externalCloud && (
+          <SettingRow
+            id="sync-others"
+            title={t("sync.othersRow")}
+            help={t("sync.othersHelp")}
+            control={({ helpId }) => (
+              <Button variant="neutral" mode="stroke" size="xsmall" aria-describedby={helpId} leftIcon={<CopyIcon className="size-3.5" />} onClick={() => void copyInvite()}>
+                {t("sync.copyInvite")}
+              </Button>
+            )}
+          />
+        )}
         <SettingRow
           id="sync-status"
           title={<SyncStatusWord line={line} state={status.state} />}

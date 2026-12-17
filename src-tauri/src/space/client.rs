@@ -300,6 +300,17 @@ impl TeamClient {
         }
     }
 
+    /// Authenticated client targeting the LPBrowser account & license server (`https://browser.phamlam.io.vn`),
+    /// independent of whichever external Cloud Sync provider is currently selected for `/me/*`.
+    pub fn for_account(base: &str, token: &str, device_id: &str, perm_key: Option<&str>) -> Self {
+        let trimmed = base.trim_end_matches('/');
+        if trimmed.starts_with("https://") && perm_key.unwrap_or(NATIVE_HTTPS_KEY) == NATIVE_HTTPS_KEY {
+            TeamClient::reaching_native_https(trimmed, token, device_id)
+        } else {
+            TeamClient::reaching(trimmed, token, device_id, perm_key.and_then(team_wire::key_from_text))
+        }
+    }
+
     /// The client for a team this launcher has joined, held to the key kept for it.
     pub fn for_team(team_id: &str) -> anyhow::Result<Self> {
         let reach = crate::team::reach(team_id)?;
@@ -905,6 +916,11 @@ async fn open(uri: hyper::Uri, native_https: bool, pin: Arc<team_wire::Pin>) -> 
     let https = uri.scheme_str() == Some("https");
     let authority = uri.authority().ok_or_else(|| Error::new(ErrorKind::InvalidInput, "no host"))?.to_string();
     let host = uri.host().unwrap_or_default().trim_start_matches('[').trim_end_matches(']').to_owned();
+    if crate::cloud_sync::is_virtual_host(&host) {
+        let (c_io, s_io) = tokio::io::duplex(256 * 1024);
+        crate::cloud_sync::serve_stream(s_io);
+        return Ok(Secure(TokioIo::new(Box::new(c_io))));
+    }
     let port = uri.port_u16().unwrap_or(if https { 443 } else { 80 });
     let tcp = tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::TcpStream::connect((host.as_str(), port)))
         .await
@@ -1779,10 +1795,13 @@ mod tests {
     }
 
     /// Files that talk HTTP or open sockets for something other than a team.
-    const OTHER_TRAFFIC: [(&str, &str); 11] = [
+    const OTHER_TRAFFIC: [(&str, &str); 14] = [
         ("process/close.rs", "Stop's Browser.close on a launched browser's own devtools"),
         ("live_e2e.rs", "the live end-to-end harness, run by hand: a test site, a proxy, CDP, the server raw"),
         ("runtime.rs", "engine and launcher downloads"),
+        ("launcher_update.rs", "in-place launcher self-update checks and GitHub asset downloads"),
+        ("cloud_sync/mod.rs", "in-process virtual /me HTTP and WebSocket server for external cloud sync"),
+        ("cloud_sync/providers.rs", "external cloud storage drivers (Google Drive, S3/R2, WebDAV) and OAuth2 loopback"),
         ("psapi.rs", "the ProxyShard billing API"),
         ("mcp_setup.rs", "the MCP server download"),
         ("gpu_caps.rs", "the engine's own devtools on localhost"),

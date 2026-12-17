@@ -159,6 +159,10 @@ pub struct AccountSession {
 struct SavedAccount {
     #[serde(default)]
     active: Option<AccountSession>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    account_token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    perm_key: Option<String>,
     #[serde(default)]
     last_server: Option<String>,
     #[serde(default)]
@@ -167,6 +171,14 @@ struct SavedAccount {
     device_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     session_lost_reason: Option<String>,
+}
+
+/// Caller context validated against the active LPBrowser account license.
+pub struct CloudCallerSummary {
+    pub user_id: String,
+    pub display_name: String,
+    pub admin: bool,
+    pub max_profiles: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -239,6 +251,12 @@ fn load_saved() -> Result<SavedAccount> {
         if next != active.server {
             active.server = next;
             changed = true;
+        }
+        if saved.account_token.as_deref().map_or(true, str::is_empty) {
+            if let Some(tok) = crate::team::sync_token_for_server(&active.server) {
+                saved.account_token = Some(tok);
+                changed = true;
+            }
         }
     }
     if let Some(last) = saved.last_server.as_mut() {
@@ -342,12 +360,162 @@ pub fn restore_at_start() {
         Some(sess) => {
             store::set_account_workspace(Some(sess.workspace_key.clone()));
             apply_workspace_data_root(Some(&sess.workspace_key));
+            if let Some(tok) = saved.account_token.as_deref().filter(|t| !t.is_empty()) {
+                let pkey = saved
+                    .perm_key
+                    .as_deref()
+                    .unwrap_or(crate::space::client::NATIVE_HTTPS_KEY);
+                let (sync_srv, sync_tok, sync_team) =
+                    crate::cloud_sync::effective_sync_binding(&sess.server, tok, &sess.team_id);
+                if !crate::team::sync_matches(&sync_srv, &sync_tok) {
+                    let _ = crate::team::bind_account_session(
+                        &sync_srv,
+                        &sync_tok,
+                        pkey,
+                        &sync_team,
+                        &sess.team_name,
+                        &sess.user_id,
+                        sess.admin,
+                        Some(&saved.device_id),
+                    );
+                }
+            }
         }
         None => {
             store::set_account_workspace(Some(UNAUTH_WORKSPACE.to_string()));
             store::set_data_root(None);
         }
     }
+}
+
+/// Return the authenticated LPBrowser server URL and bearer token (always pointing to
+/// `https://browser.phamlam.io.vn` or the account's auth server, never a virtual cloud host).
+pub fn active_server_and_token() -> Option<(String, String)> {
+    let s = load_saved().ok()?;
+    let sess = s.active?;
+    let tok = s
+        .account_token
+        .filter(|t| !t.is_empty())
+        .or_else(|| crate::team::sync_token_for_server(&sess.server))?;
+    Some((sess.server, tok))
+}
+
+/// Enforce account license status, expiration, and `rules.cloud_sync` before serving `/me/*`
+/// over an external Cloud Sync provider (Google Drive, S3/R2, WebDAV, Local Cloud Folder).
+pub fn check_cloud_sync_permission() -> Result<CloudCallerSummary, (u16, &'static str, String)> {
+    let s = load_saved().map_err(|e| (500u16, "bad_request", e.to_string()))?;
+    let Some(sess) = s.active else {
+        return Err((
+            401,
+            "unauthorized",
+            "Vui lòng đăng nhập tài khoản LPBrowser.".into(),
+        ));
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if !sess.admin {
+        if let Some(exp) = sess.expires_at.filter(|v| *v > 0) {
+            if now > exp {
+                return Err((
+                    403,
+                    "account_expired",
+                    "Tài khoản LPBrowser của bạn đã hết hạn sử dụng.".into(),
+                ));
+            }
+        }
+        if sess.rules.as_ref().is_some_and(|r| !r.cloud_sync) {
+            return Err((
+                403,
+                "forbidden",
+                "Gói tài khoản hiện tại không được cấp quyền Đồng bộ Cloud.".into(),
+            ));
+        }
+    }
+    Ok(CloudCallerSummary {
+        user_id: sess.user_id,
+        display_name: sess.display_name,
+        admin: sess.admin,
+        max_profiles: sess.max_profiles,
+    })
+}
+
+fn account_http_client() -> Result<(TeamClient, AccountSession), String> {
+    let saved = load_saved().map_err(|e| e.to_string())?;
+    let sess = saved.active.ok_or_else(|| "not signed in".to_string())?;
+    if let Some(tok) = saved
+        .account_token
+        .as_deref()
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+        .or_else(|| crate::team::sync_token_for_server(&sess.server))
+    {
+        let c = TeamClient::for_account(
+            &sess.server,
+            &tok,
+            &saved.device_id,
+            saved.perm_key.as_deref(),
+        );
+        return Ok((c, sess));
+    }
+    let c = TeamClient::for_sync().map_err(|e| e.to_string())?;
+    Ok((c, sess))
+}
+
+/// Re-bind personal `/me/*` sync when the user switches between LPBrowser Cloud,
+/// Google Drive, S3/R2, WebDAV, or Local Cloud Folder in Settings › Sync.
+pub async fn rebind_active_sync_provider() -> Result<(), String> {
+    let (sess, acct_tok, perm_key, device_id) = {
+        let saved = load_saved().map_err(|e| e.to_string())?;
+        let sess = saved
+            .active
+            .ok_or_else(|| "Vui lòng đăng nhập tài khoản LPBrowser trước.".to_string())?;
+        let tok = saved
+            .account_token
+            .filter(|t| !t.is_empty())
+            .or_else(|| crate::team::sync_token_for_server(&sess.server))
+            .ok_or_else(|| {
+                "Không tìm thấy khóa phiên tài khoản — vui lòng đăng xuất và đăng nhập lại.".to_string()
+            })?;
+        let pkey = saved
+            .perm_key
+            .unwrap_or_else(|| crate::space::client::NATIVE_HTTPS_KEY.to_string());
+        (sess, tok, pkey, saved.device_id)
+    };
+
+    crate::space::sync::prepare_provider_switch()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let (sync_srv, sync_tok, sync_team) =
+        crate::cloud_sync::effective_sync_binding(&sess.server, &acct_tok, &sess.team_id);
+    let sync_perm_key = if crate::cloud_sync::load_config()
+        .map(|c| c.provider.is_external())
+        .unwrap_or(false)
+    {
+        crate::space::client::NATIVE_HTTPS_KEY
+    } else {
+        perm_key.as_str()
+    };
+
+    let st = crate::team::bind_account_session(
+        &sync_srv,
+        &sync_tok,
+        sync_perm_key,
+        &sync_team,
+        &sess.team_name,
+        &sess.user_id,
+        sess.admin,
+        Some(&device_id),
+    )
+    .map_err(|e| e.to_string())?;
+
+    crate::space::live::restart_sync();
+    let _ = crate::space::sync::activate_account_sync().await;
+    crate::notify_event("space-changed", serde_json::to_value(&st.space).unwrap_or_default());
+    emit_all_stores();
+    Ok(())
 }
 
 pub fn state() -> Result<AccountState> {
@@ -427,11 +595,19 @@ pub async fn login(server: &str, username: &str, password: &str) -> Result<Accou
     store::set_account_workspace(Some(workspace_key.clone()));
     apply_workspace_data_root(Some(&workspace_key));
 
+    let (sync_srv, sync_tok, sync_team) =
+        crate::cloud_sync::effective_sync_binding(&base, &ans.token, &ans.team.id);
+    let sync_perm_key = if sync_srv != base {
+        crate::space::client::NATIVE_HTTPS_KEY
+    } else {
+        ans.perm_key.as_str()
+    };
+
     let st = crate::team::bind_account_session(
-        &base,
-        &ans.token,
-        &ans.perm_key,
-        &ans.team.id,
+        &sync_srv,
+        &sync_tok,
+        sync_perm_key,
+        &sync_team,
         &ans.team.name,
         &ans.account.id,
         ans.account.admin,
@@ -462,6 +638,8 @@ pub async fn login(server: &str, username: &str, password: &str) -> Result<Accou
         let _lock = edit_lock();
         let mut saved = load_saved().unwrap_or_default();
         saved.active = Some(session);
+        saved.account_token = Some(ans.token.clone());
+        saved.perm_key = Some(ans.perm_key.clone());
         saved.last_server = Some(base);
         saved.last_username = Some(clean_user.to_string());
         saved.session_lost_reason = None;
@@ -507,9 +685,12 @@ pub async fn logout() -> Result<AccountState, String> {
         let _lock = edit_lock();
         let mut saved = load_saved().unwrap_or_default();
         saved.active = None;
+        saved.account_token = None;
+        saved.perm_key = None;
         saved.session_lost_reason = None;
         save_saved(&saved).map_err(|e| e.to_string())?;
     }
+    crate::cloud_sync::invalidate_vault_cache().await;
 
     store::set_account_workspace(Some(UNAUTH_WORKSPACE.to_string()));
     store::set_data_root(None);
@@ -523,11 +704,7 @@ pub async fn logout() -> Result<AccountState, String> {
 
 /// Change the logged-in user's own password, rotating the session token seamlessly.
 pub async fn change_password(current_password: &str, new_password: &str) -> Result<(), String> {
-    let sess = {
-        let saved = load_saved().map_err(|e| e.to_string())?;
-        saved.active.ok_or_else(|| "not signed in".to_string())?
-    };
-    let c = TeamClient::for_sync().map_err(|e| e.to_string())?;
+    let (c, sess) = account_http_client()?;
     #[derive(Deserialize)]
     struct Changed {
         token: String,
@@ -543,6 +720,13 @@ pub async fn change_password(current_password: &str, new_password: &str) -> Resu
         }
         Err(e) => return Err(e.to_string()),
     };
+    {
+        let _lock = edit_lock();
+        if let Ok(mut saved) = load_saved() {
+            saved.account_token = Some(ans.token.clone());
+            let _ = save_saved(&saved);
+        }
+    }
     crate::team::update_session_token(&sess.team_id, &ans.token).map_err(|e| e.to_string())?;
     crate::space::live::restart_sync();
     Ok(())
@@ -654,6 +838,8 @@ pub fn on_sync_loss(reason: &str, tell: &Tell) {
             return;
         }
         saved.active = None;
+        saved.account_token = None;
+        saved.perm_key = None;
         saved.session_lost_reason = Some(reason.to_string());
         let _ = save_saved(&saved);
         true
@@ -692,12 +878,10 @@ pub fn on_live_loss(team_id: &str, reason: &str, tell: &Tell) {
 // ---- Standalone Admin User Account Management (decoupled from TeamPage) ----
 
 fn admin_sync_client() -> Result<(TeamClient, AccountSession), String> {
-    let saved = load_saved().map_err(|e| e.to_string())?;
-    let sess = saved.active.ok_or_else(|| "not signed in".to_string())?;
+    let (c, sess) = account_http_client()?;
     if !sess.admin {
         return Err("only the server admin can manage user accounts".to_string());
     }
-    let c = TeamClient::for_sync().map_err(|e| e.to_string())?;
     Ok((c, sess))
 }
 
@@ -903,6 +1087,13 @@ pub async fn admin_self_update(
         .map_err(|e| e.to_string())?;
 
     if let Some(tok) = ans.token.as_deref().filter(|t| !t.is_empty()) {
+        {
+            let _lock = edit_lock();
+            if let Ok(mut saved) = load_saved() {
+                saved.account_token = Some(tok.to_string());
+                let _ = save_saved(&saved);
+            }
+        }
         crate::team::update_session_token(&sess.team_id, tok).map_err(|e| e.to_string())?;
         crate::space::live::restart_sync();
     }

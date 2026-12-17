@@ -1669,10 +1669,14 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
   if (parts.length === 1 && parts[0] === "account") {
     if (method === "GET") {
       const adminEmail = meta.get("admin_email") || "";
+      const googleClientId = meta.get("google_client_id") || env.GOOGLE_CLIENT_ID || "";
+      const hasGoogleSecret = Boolean(meta.get("google_client_secret") || env.GOOGLE_CLIENT_SECRET);
       return jsonResponse({
         username: meta.get("admin_username") || "admin",
         email: adminEmail ? adminEmail : null,
         has_password: true,
+        google_client_id: googleClientId,
+        has_google_secret: hasGoogleSecret,
       });
     }
 
@@ -1755,10 +1759,32 @@ async function handleAdmin(request, url, env, meta, caller, ctx) {
         );
       }
 
+      if (typeof body?.google_client_id === "string") {
+        const cid = body.google_client_id.trim();
+        await env.DB.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('google_client_id', ?)")
+          .bind(cid)
+          .run();
+        meta.set("google_client_id", cid);
+      }
+      if (typeof body?.google_client_secret === "string" && body.google_client_secret.trim().length > 0) {
+        const csec = body.google_client_secret.trim();
+        if (csec === "__CLEAR__") {
+          await env.DB.prepare("DELETE FROM meta WHERE key = 'google_client_secret'").run();
+          meta.delete("google_client_secret");
+        } else {
+          await env.DB.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('google_client_secret', ?)")
+            .bind(csec)
+            .run();
+          meta.set("google_client_secret", csec);
+        }
+      }
+
       return jsonResponse({
         username: nextUsername,
         email: nextEmail ? nextEmail : null,
         has_password: true,
+        google_client_id: meta.get("google_client_id") || env.GOOGLE_CLIENT_ID || "",
+        has_google_secret: Boolean(meta.get("google_client_secret") || env.GOOGLE_CLIENT_SECRET),
         ...(rotatedToken ? { token: rotatedToken } : {}),
       });
     }
@@ -2690,6 +2716,93 @@ export default {
           },
           ...(stats ? { stats } : {}),
         });
+      }
+
+      if (path.startsWith("/oauth/google/")) {
+        if (!caller.admin && caller.rules && caller.rules.cloud_sync === false) {
+          return errorResponse(403, "rule_denied", "Tài khoản này chưa được bật quyền Đồng bộ đám mây");
+        }
+        const gClientId = (meta.get("google_client_id") || env.GOOGLE_CLIENT_ID || "").trim();
+        const gClientSecret = (meta.get("google_client_secret") || env.GOOGLE_CLIENT_SECRET || "").trim();
+
+        if (path === "/oauth/google/config" && method === "GET") {
+          return jsonResponse({
+            configured: gClientId.length > 0,
+            client_id: gClientId,
+          });
+        }
+
+        if (path === "/oauth/google/exchange" && method === "POST") {
+          if (!gClientId) {
+            return errorResponse(400, "oauth_not_configured", "Google OAuth Client ID chưa được cấu hình trên máy chủ");
+          }
+          let body;
+          try { body = await request.json(); } catch { return errorResponse(400, "bad_request", "invalid JSON"); }
+          const code = typeof body?.code === "string" ? body.code.trim() : "";
+          const redirectUri = typeof body?.redirect_uri === "string" ? body.redirect_uri.trim() : "";
+          const codeVerifier = typeof body?.code_verifier === "string" ? body.code_verifier.trim() : "";
+          if (!code || !redirectUri) {
+            return errorResponse(400, "bad_request", "missing code or redirect_uri");
+          }
+          const form = new URLSearchParams();
+          form.set("client_id", gClientId);
+          if (gClientSecret) form.set("client_secret", gClientSecret);
+          form.set("code", code);
+          form.set("redirect_uri", redirectUri);
+          form.set("grant_type", "authorization_code");
+          if (codeVerifier) form.set("code_verifier", codeVerifier);
+
+          const gRes = await fetch("https://oauth2.googleapis.com/token", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: form.toString(),
+          });
+          const gJson = await gRes.json().catch(() => ({}));
+          if (!gRes.ok) {
+            return errorResponse(400, "oauth_exchange_failed", gJson.error_description || gJson.error || "Google token exchange failed");
+          }
+          return jsonResponse({
+            access_token: gJson.access_token || "",
+            refresh_token: gJson.refresh_token || "",
+            expires_in: Number(gJson.expires_in || 3599),
+            token_type: gJson.token_type || "Bearer",
+            scope: gJson.scope || "",
+          });
+        }
+
+        if (path === "/oauth/google/refresh" && method === "POST") {
+          if (!gClientId) {
+            return errorResponse(400, "oauth_not_configured", "Google OAuth Client ID chưa được cấu hình trên máy chủ");
+          }
+          let body;
+          try { body = await request.json(); } catch { return errorResponse(400, "bad_request", "invalid JSON"); }
+          const refreshToken = typeof body?.refresh_token === "string" ? body.refresh_token.trim() : "";
+          if (!refreshToken) {
+            return errorResponse(400, "bad_request", "missing refresh_token");
+          }
+          const form = new URLSearchParams();
+          form.set("client_id", gClientId);
+          if (gClientSecret) form.set("client_secret", gClientSecret);
+          form.set("refresh_token", refreshToken);
+          form.set("grant_type", "refresh_token");
+
+          const gRes = await fetch("https://oauth2.googleapis.com/token", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: form.toString(),
+          });
+          const gJson = await gRes.json().catch(() => ({}));
+          if (!gRes.ok) {
+            return errorResponse(401, "oauth_refresh_failed", gJson.error_description || gJson.error || "Google token refresh failed");
+          }
+          return jsonResponse({
+            access_token: gJson.access_token || "",
+            expires_in: Number(gJson.expires_in || 3599),
+            token_type: gJson.token_type || "Bearer",
+          });
+        }
+
+        return errorResponse(404, "not_found", "oauth route not found");
       }
 
       if (path === "/me" || path.startsWith("/me/")) {

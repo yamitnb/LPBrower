@@ -699,6 +699,23 @@ pub fn after_data_root_moved() {
     nudge();
 }
 
+/// Reset sync revision tracking while preserving the user's sync scope (`kinds` and `picked`)
+/// right before switching between LPBrowser Cloud, Google Drive, S3, WebDAV, or Cloud Folder.
+/// Ensures existing local profiles & browser sessions reconcile cleanly without false deletions.
+pub async fn prepare_provider_switch() -> Result<()> {
+    let _turn = cycle::lock().await;
+    open::let_go_mine(None);
+    let prev = book::read();
+    let fresh = Book {
+        kinds: prev.kinds,
+        picked: prev.picked,
+        ..Book::default()
+    };
+    book::reset(&fresh)?;
+    *run() = Run::default();
+    Ok(())
+}
+
 /// Reset in-memory sync runtime state when switching accounts.
 pub fn reset_runtime() {
     *run() = Run::default();

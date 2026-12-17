@@ -320,9 +320,26 @@ pub fn update_session_token(team_id: &str, next_token: &str) -> Result<()> {
         s.tokens.insert(team_id.to_string(), next_token.to_string());
     }
     if let Some(l) = s.sync.as_mut() {
-        l.token = next_token.to_string();
+        let is_virtual = url::Url::parse(&l.server)
+            .ok()
+            .and_then(|u| u.host_str().map(crate::cloud_sync::is_virtual_host))
+            .unwrap_or(false);
+        if !is_virtual {
+            l.token = next_token.to_string();
+        }
     }
     save(&s)
+}
+
+/// Return the personal sync token only when personal sync currently targets `server`.
+/// Used to seamlessly backfill `account.json`'s `account_token` on upgrade.
+pub fn sync_token_for_server(server: &str) -> Option<String> {
+    let clean = server.trim_end_matches('/');
+    peek()
+        .ok()
+        .and_then(|s| s.sync)
+        .filter(|l| l.server.trim_end_matches('/') == clean)
+        .map(|l| l.token)
 }
 
 /// Whether `server` and `token` still match the active personal sync link.

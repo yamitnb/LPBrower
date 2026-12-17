@@ -203,6 +203,26 @@ function addProxies(entries: ProxyEntry[], ctx: Ctx): number {
 }
 
 /** What each module was allowed to call, kept for the session. */
+const mockCloudSync = {
+  provider: "lpbrowser_cloud",
+  active_target: "https://browser.phamlam.io.vn",
+  encryption: "AES-256-GCM",
+  has_sync_passphrase: false,
+  google_connected: false,
+  google_email: "",
+  google_custom_client_id: "",
+  has_google_custom_secret: false,
+  s3_endpoint: "",
+  s3_region: "auto",
+  s3_bucket: "",
+  s3_prefix: "",
+  s3_access_key: "",
+  has_s3_secret_key: false,
+  webdav_url: "",
+  webdav_username: "",
+  has_webdav_password: false,
+  local_folder_path: "",
+};
 const moduleGrants: Record<string, { modules: string[]; flows: string[] }> = {};
 const runs: Record<string, RunState> = {};
 
@@ -1483,6 +1503,45 @@ export const handlers: Record<string, Handler> = {
   automation_export: ({ projectId }, { state }) => { const p = state.automation.find((x) => x.id === projectId); if (!p) throw `project ${projectId} not found`; return { format: 1, exported_at: Math.floor(Date.now() / 1000), project: p, modules: [], needs: p.blocks.filter((b) => b.secrets.length).map((b) => ({ block_id: b.id, label: b.label, params: b.secrets })) }; },
   automation_import: ({ bundle }, ctx) => { const p: Project = JSON.parse(JSON.stringify(bundle.project)); p.id = `proj-${newId().slice(0, 6)}`; ctx.state.automation.push(teamNew(ctx.state, p)); ctx.save(); return p; },
   automation_display: () => ({ server: hostPlatform() === "macOS" ? "quartz" : "x11", limited: false, note: "", browser_placement: true, panels: true }),
+
+  // ---- external cloud sync -----------------------------------------------------
+  cloud_sync_get_config: () => mockCloudSync,
+  cloud_sync_save_config: ({ input }) => {
+    if (input?.provider) mockCloudSync.provider = input.provider;
+    if (input?.clear_sync_passphrase) mockCloudSync.has_sync_passphrase = false;
+    else if (input?.sync_passphrase) mockCloudSync.has_sync_passphrase = true;
+    if (typeof input?.google_custom_client_id === "string") mockCloudSync.google_custom_client_id = input.google_custom_client_id;
+    if (input?.google_custom_client_secret) mockCloudSync.has_google_custom_secret = true;
+    if (typeof input?.s3_endpoint === "string") mockCloudSync.s3_endpoint = input.s3_endpoint;
+    if (typeof input?.s3_region === "string") mockCloudSync.s3_region = input.s3_region;
+    if (typeof input?.s3_bucket === "string") mockCloudSync.s3_bucket = input.s3_bucket;
+    if (typeof input?.s3_prefix === "string") mockCloudSync.s3_prefix = input.s3_prefix;
+    if (typeof input?.s3_access_key === "string") mockCloudSync.s3_access_key = input.s3_access_key;
+    if (input?.s3_secret_key) mockCloudSync.has_s3_secret_key = true;
+    if (typeof input?.webdav_url === "string") mockCloudSync.webdav_url = input.webdav_url;
+    if (typeof input?.webdav_username === "string") mockCloudSync.webdav_username = input.webdav_username;
+    if (input?.webdav_password) mockCloudSync.has_webdav_password = true;
+    if (typeof input?.local_folder_path === "string") mockCloudSync.local_folder_path = input.local_folder_path;
+    return { ...mockCloudSync };
+  },
+  cloud_sync_test_connection: ({ input }) => ({
+    ok: true,
+    provider_label: input?.provider ?? mockCloudSync.provider,
+    account_label: mockCloudSync.google_email || "cloud-vault",
+    used_bytes: 2_450_000_000,
+    total_bytes: 16_106_127_360,
+  }),
+  cloud_sync_google_connect: () => {
+    mockCloudSync.google_connected = true;
+    mockCloudSync.google_email = "user@gmail.com";
+    return { ...mockCloudSync };
+  },
+  cloud_sync_google_disconnect: () => {
+    mockCloudSync.google_connected = false;
+    mockCloudSync.google_email = "";
+    if (mockCloudSync.provider === "google_drive") mockCloudSync.provider = "lpbrowser_cloud";
+    return { ...mockCloudSync };
+  },
 
   // ---- Tauri plugins ------------------------------------------------------------
   "plugin:app|version": () => "2.0.3",

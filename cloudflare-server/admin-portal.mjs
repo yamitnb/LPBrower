@@ -3724,7 +3724,15 @@ const PORTAL_HTML = `<!DOCTYPE html>
           '<div class="field"><label>Email Admin (có thể dùng để đăng nhập)</label>' +
             '<input id="aEmail" class="input" type="email" value="' + esc(res.data.email || "") + '" placeholder="admin@phamlam.io.vn" /></div>' +
           '<div class="field"><label>Mật khẩu Admin mới (để trống nếu giữ nguyên)</label>' +
-            '<input id="aPass" class="input" type="password" placeholder="Tối thiểu 6 ký tự…" /></div>';
+            '<input id="aPass" class="input" type="password" placeholder="Tối thiểu 6 ký tự…" /></div>' +
+          '<div style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(148,163,184,0.16);">' +
+            '<div style="font-size:12px;font-weight:700;letter-spacing:.03em;color:#38bdf8;margin-bottom:6px;">GOOGLE DRIVE OAUTH CHO LAUNCHER (TÙY CHỌN)</div>' +
+            '<p class="field-hint" style="margin:0 0 10px;">Cấu hình Desktop OAuth Client từ Google Cloud Console để mọi người dùng bấm “Đăng nhập Google Drive” 1 chạm ngay trong Launcher (dữ liệu hồ sơ lưu thẳng lên Google Drive người dùng, không qua máy chủ).</p>' +
+            '<div class="field"><label>Google OAuth Client ID</label>' +
+              '<input id="aGClientId" class="input" type="text" value="' + esc(res.data.google_client_id || "") + '" placeholder="1234567890-xxxx.apps.googleusercontent.com" /></div>' +
+            '<div class="field"><label>Google OAuth Client Secret ' + (res.data.has_google_secret ? '<span style="color:#34d399;font-weight:600;">(Đã lưu — để trống nếu giữ nguyên)</span>' : '(Desktop App)') + '</label>' +
+              '<input id="aGClientSec" class="input" type="password" placeholder="GOCSPX-..." /></div>' +
+          '</div>';
         $("modalFoot").innerHTML =
           '<button id="aCancel" type="button" class="btn btn-ghost">Hủy</button>' +
           '<button id="aSave" type="button" class="btn btn-primary">Lưu thông tin Admin</button>';
@@ -3733,7 +3741,10 @@ const PORTAL_HTML = `<!DOCTYPE html>
           const payload = {
             username: $("aUser").value.trim(),
             email: $("aEmail").value.trim(),
+            google_client_id: $("aGClientId").value.trim(),
           };
+          const gSec = $("aGClientSec").value.trim();
+          if (gSec) payload.google_client_secret = gSec;
           const newPass = $("aPass").value;
           if (newPass) payload.new_password = newPass;
           $("aSave").disabled = true;
