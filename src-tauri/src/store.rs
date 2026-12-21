@@ -93,6 +93,43 @@ pub fn local_root() -> Result<PathBuf> {
     Ok(root)
 }
 
+/// Atomically write sensitive configuration/credential files with owner-only
+/// permissions (`0o600` on Unix) so tokens, proxy passwords, API secrets, and
+/// sync passphrases are never world-readable or partially written on crash.
+pub fn write_private(path: &Path, body: &[u8]) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_file_name(format!(
+        ".{}.{}.tmp",
+        path.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
+        uuid::Uuid::new_v4().simple()
+    ));
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        f.write_all(body)?;
+        f.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(&tmp, body)?;
+    }
+    if std::fs::rename(&tmp, path).is_err() {
+        // Windows rename fails if destination already exists on older FS layers.
+        let _ = std::fs::remove_file(path);
+        std::fs::rename(&tmp, path)?;
+    }
+    Ok(())
+}
+
 /// A test never reaches the owner's real folders: without a root of its own
 /// it fails here, loudly, instead of writing into them.
 #[cfg(test)]

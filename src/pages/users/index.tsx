@@ -59,6 +59,7 @@ import {
   isUserExpired,
   isValidAccountEmail,
   isValidAccountUsername,
+  planLabel,
   resolveAccountRules,
   suggestAccountUsername,
   useAccount,
@@ -180,7 +181,7 @@ export function UsersPage() {
         (u.phone ?? "").toLowerCase().includes(q) ||
         (u.company ?? "").toLowerCase().includes(q) ||
         (u.note ?? "").toLowerCase().includes(q) ||
-        pm.label.toLowerCase().includes(q) ||
+        planLabel(pm).toLowerCase().includes(q) ||
         pm.short.toLowerCase().includes(q)
       );
     });
@@ -464,27 +465,27 @@ export function UsersPage() {
     const u = data.user;
     const pm = getPlanMeta(u.plan_tier, u.expires_at);
     const resolved = resolveAccountRules(u.rules, u.plan_tier, u.expires_at);
-    const enabledRules = RULE_DEFS.filter((d) => resolved[d.key]).map((d) => d.label);
+    const enabledRules = RULE_DEFS.filter((d) => resolved[d.key]).map((d) => t(d.labelKey));
     const expWord =
       u.expires_at != null ? fmtDay(`@${u.expires_at}`) : t("users.expiryLifetime");
     const quotaWord = Boolean(u.max_profiles)
       ? String(u.max_profiles)
       : t("users.unlimitedQuota");
     const devWord = Boolean(u.max_devices)
-      ? `${u.max_devices} thiết bị`
-      : "Không giới hạn";
+      ? t("users.deviceCount", { n: u.max_devices ?? 0 })
+      : t("users.unlimitedQuota");
     const lines = [
       `LPBrowser — ${u.name}`,
-      `Gói bản quyền: ${pm.label}`,
+      `${t("users.planSectionLabel")}: ${planLabel(pm)}`,
       ...(u.username ? [`${t("account.usernameLabel")}: ${u.username}`] : []),
       ...(u.email ? [`${t("users.emailLabel")}: ${u.email}`] : []),
-      ...(u.phone ? [`SĐT / Zalo: ${u.phone}`] : []),
-      ...(u.company ? [`Công ty / Nhóm: ${u.company}`] : []),
+      ...(u.phone ? [`${t("users.phoneLabel")}: ${u.phone}`] : []),
+      ...(u.company ? [`${t("users.companyLabel")}: ${u.company}`] : []),
       `${t("users.keyLabel")}: ${data.password}`,
       `${t("users.durationLabel")}: ${expWord}`,
       `${t("users.maxProfilesLabel")}: ${quotaWord}`,
-      `Giới hạn thiết bị: ${devWord}`,
-      `Quyền hạn tính năng: ${enabledRules.join(", ")}`,
+      `${t("users.maxDevicesShort")}: ${devWord}`,
+      `${t("users.rulesSectionLabel")}: ${enabledRules.join(", ")}`,
     ];
     return lines.join("\n");
   };
@@ -643,7 +644,7 @@ export function UsersPage() {
               )}
               onClick={() => setPlanFilter("all")}
             >
-              <span>Tất cả gói</span>
+              <span>{t("users.allPlansFilter")}</span>
               <span className="font-bold tabular-nums">{stats.total}</span>
             </Button>
             {PLAN_ORDER.map((pid) => {
@@ -663,7 +664,7 @@ export function UsersPage() {
                   leftIcon={<PlanTierIcon tier={pid} className="size-[12px]" />}
                   onClick={() => setPlanFilter(active ? "all" : pid)}
                 >
-                  <span>{m.label}</span>
+                  <span>{planLabel(m)}</span>
                   <span className="font-bold tabular-nums">{stats.plans[pid]}</span>
                 </Button>
               );
@@ -866,7 +867,7 @@ export function UsersPage() {
                             )}
                           >
                             {maxDev > 0
-                              ? `${devCount} / ${maxDev} thiết bị`
+                              ? t("users.deviceQuotaLimited", { used: devCount, max: maxDev })
                               : t("users.deviceCount", { n: devCount })}
                           </span>
                         </div>
@@ -933,7 +934,7 @@ export function UsersPage() {
             <>
               <div className="flex flex-col gap-1.5">
                 <span className="text-help font-semibold text-text-sub-600">
-                  Gói bản quyền (License Plan)
+                  {t("users.planSectionLabel")}
                 </span>
                 <AccountPlanPicker
                   value={planTier}
@@ -1012,16 +1013,16 @@ export function UsersPage() {
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <Input
                   inputSize="xsmall"
-                  label="Số điện thoại / Zalo"
-                  placeholder="0912 345 678"
+                  label={t("users.phoneLabel")}
+                  placeholder={t("users.phonePlaceholder")}
                   value={phone}
                   maxLength={60}
                   onChange={(e) => setPhone(e.target.value)}
                 />
                 <Input
                   inputSize="xsmall"
-                  label="Công ty / Nhóm"
-                  placeholder="Team Ads HN"
+                  label={t("users.companyLabel")}
+                  placeholder={t("users.companyPlaceholder")}
                   value={company}
                   maxLength={100}
                   onChange={(e) => setCompany(e.target.value)}
@@ -1081,7 +1082,7 @@ export function UsersPage() {
                 <Input
                   type="number"
                   inputSize="xsmall"
-                  label="Giới hạn máy (0=∞)"
+                  label={t("users.maxDevicesLabel")}
                   placeholder="0"
                   value={maxDevicesText}
                   onChange={(e) => setMaxDevicesText(e.target.value)}
@@ -1100,7 +1101,7 @@ export function UsersPage() {
 
               <div className="flex flex-col gap-1.5">
                 <span className="text-help font-semibold text-text-sub-600">
-                  Quyền hạn &amp; Rules tài khoản
+                  {t("users.rulesSectionLabel")}
                 </span>
                 <AccountRuleToggles value={rules} onChange={setRules} />
               </div>
@@ -1124,7 +1125,7 @@ export function UsersPage() {
             <>
               <div className="flex flex-col gap-1.5">
                 <span className="text-help font-semibold text-text-sub-600">
-                  Gói bản quyền (License Plan)
+                  {t("users.planSectionLabel")}
                 </span>
                 <AccountPlanPicker value={planTier} onChange={setPlanTier} />
               </div>
@@ -1183,16 +1184,16 @@ export function UsersPage() {
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <Input
                   inputSize="xsmall"
-                  label="Số điện thoại / Zalo"
-                  placeholder="0912 345 678"
+                  label={t("users.phoneLabel")}
+                  placeholder={t("users.phonePlaceholder")}
                   value={phone}
                   maxLength={60}
                   onChange={(e) => setPhone(e.target.value)}
                 />
                 <Input
                   inputSize="xsmall"
-                  label="Công ty / Nhóm"
-                  placeholder="Team Ads HN"
+                  label={t("users.companyLabel")}
+                  placeholder={t("users.companyPlaceholder")}
                   value={company}
                   maxLength={100}
                   onChange={(e) => setCompany(e.target.value)}
@@ -1218,7 +1219,7 @@ export function UsersPage() {
                 <Input
                   type="number"
                   inputSize="xsmall"
-                  label="Giới hạn máy (0=∞)"
+                  label={t("users.maxDevicesLabel")}
                   placeholder="0"
                   value={maxDevicesText}
                   onChange={(e) => setMaxDevicesText(e.target.value)}
@@ -1251,7 +1252,7 @@ export function UsersPage() {
                       setRules({ ...m.defaultRules });
                     }}
                   >
-                    Áp dụng mặc định gói
+                    {t("users.applyPlanDefaults")}
                   </Button>
                 </div>
                 <AccountRuleToggles value={rules} onChange={setRules} />

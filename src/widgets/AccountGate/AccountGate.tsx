@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button, Input, cn } from "@proxyshard/shardx-ui-kit";
 import lpbrowserAppIcon from "../../shared/assets/lpbrowser-app-icon.png";
 import lpbrowserLoginHero from "../../shared/assets/lpbrowser-login-hero.jpg";
-import { EyeIcon, EyeOffIcon, GhostModeIcon, GlobeIcon, KeyIcon } from "../../shared/icons";
+import { GhostModeIcon, GlobeIcon, KeyIcon } from "../../shared/icons";
 import { useT } from "../../shared/i18n";
 import { shellPadClass, titleBarOnMouseDown } from "../../shared/lib/dragWindow";
 import { LoadingRows } from "../../shared/ui/ListStates";
@@ -24,7 +24,6 @@ export function AccountGate({ children }: { children: ReactNode }) {
 
   const [ident, setIdent] = useState("");
   const [password, setPassword] = useState("");
-  const [showPass, setShowPass] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [seeded, setSeeded] = useState(false);
@@ -179,27 +178,17 @@ export function AccountGate({ children }: { children: ReactNode }) {
               disabled={busy}
               onChange={(e) => { setIdent(e.target.value); setErr(null); }}
             />
-            <div className="relative">
-              <Input
-                type={showPass ? "text" : "password"}
-                inputSize="xsmall"
-                label={t("account.loginKeyLabel")}
-                placeholder={t("account.loginKeyPlaceholder")}
-                value={password}
-                maxLength={256}
-                disabled={busy}
-                onChange={(e) => { setPassword(e.target.value); setErr(null); }}
-              />
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={() => setShowPass((v) => !v)}
-                aria-label={t("account.loginKeyLabel")}
-                className="absolute right-2.5 bottom-[7px] flex size-6 items-center justify-center rounded text-icon-soft-400 hover:bg-bg-weak-50 hover:text-text-strong-950 cursor-pointer"
-              >
-                {showPass ? <EyeOffIcon className="size-3.5" /> : <EyeIcon className="size-3.5" />}
-              </button>
-            </div>
+            <Input
+              secret
+              type="password"
+              inputSize="xsmall"
+              label={t("account.loginKeyLabel")}
+              placeholder={t("account.loginKeyPlaceholder")}
+              value={password}
+              maxLength={256}
+              disabled={busy}
+              onChange={(e) => { setPassword(e.target.value); setErr(null); }}
+            />
             <div className="mt-1.5 flex flex-col gap-2">
               <Button
                 type="submit"

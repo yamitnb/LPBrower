@@ -166,6 +166,9 @@ type ApiResult = Result<Json<Value>, ApiError>;
 
 async fn auth(req: Request, next: Next) -> Result<Response, StatusCode> {
     let secret = read_secret();
+    if secret.is_empty() {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
     let ok = req
         .headers()
         .get(AUTHORIZATION)
@@ -176,11 +179,13 @@ async fn auth(req: Request, next: Next) -> Result<Response, StatusCode> {
         })
         .map(|t| verify(&secret, t.trim()))
         .unwrap_or(false);
-    if ok {
-        Ok(next.run(req).await)
-    } else {
-        Err(StatusCode::UNAUTHORIZED)
+    if !ok {
+        return Err(StatusCode::UNAUTHORIZED);
     }
+    if !crate::account::can_use_api() {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(next.run(req).await)
 }
 
 // ---- handlers ----
@@ -708,6 +713,12 @@ async fn stop_profile(Path(id): Path<String>) -> ApiResult {
 }
 
 async fn export_cookies(Path(id): Path<String>) -> ApiResult {
+    if !crate::account::can_export_cookies() {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "account_rule_export_cookies_denied",
+        ));
+    }
     let cookies = crate::space::cookies::export_profile(&id)
         .await
         .map_err(fail(StatusCode::INTERNAL_SERVER_ERROR))?;

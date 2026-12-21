@@ -18,7 +18,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use futures_util::{stream::FuturesUnordered, StreamExt};
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -74,6 +74,7 @@ struct Tunnel {
     dns_cache: Mutex<Option<(Instant, Vec<SocketAddr>)>>,
     warm_pool: Mutex<VecDeque<(Instant, UpstreamConn)>>,
     warming: AtomicUsize,
+    closed: AtomicBool,
 }
 
 #[derive(Debug)]
@@ -159,6 +160,7 @@ async fn ensure_tunnel_obj(entry: &ProxyEntry) -> Result<Arc<Tunnel>> {
         dns_cache: Mutex::new(None),
         warm_pool: Mutex::new(VecDeque::with_capacity(WARM_POOL_TARGET + 1)),
         warming: AtomicUsize::new(0),
+        closed: AtomicBool::new(false),
     });
 
     {
@@ -174,7 +176,17 @@ async fn ensure_tunnel_obj(entry: &ProxyEntry) -> Result<Arc<Tunnel>> {
     let accept_tunnel = tunnel.clone();
     tokio::spawn(async move {
         loop {
-            let Ok((client, _)) = listener.accept().await else {
+            if accept_tunnel.closed.load(Ordering::Relaxed) {
+                break;
+            }
+            let accepted = tokio::select! {
+                res = listener.accept() => res,
+                _ = tokio::time::sleep(Duration::from_secs(2)) => continue,
+            };
+            if accept_tunnel.closed.load(Ordering::Relaxed) {
+                break;
+            }
+            let Ok((client, _)) = accepted else {
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 continue;
             };
@@ -188,6 +200,22 @@ async fn ensure_tunnel_obj(entry: &ProxyEntry) -> Result<Arc<Tunnel>> {
 
     tunnel.prewarm();
     Ok(tunnel)
+}
+
+/// Tear down all active local loopback proxy tunnels and drop cached warm
+/// upstream sockets (called on account logout so paid proxy credentials never
+/// remain exposed on loopback after sign-out).
+pub fn clear_all() {
+    let drained: Vec<Arc<Tunnel>> = {
+        let mut g = tunnels().lock().unwrap_or_else(|e| e.into_inner());
+        g.drain().map(|(_, t)| t).collect()
+    };
+    for t in drained {
+        t.closed.store(true, Ordering::Relaxed);
+        if let Ok(mut pool) = t.warm_pool.lock() {
+            pool.clear();
+        }
+    }
 }
 
 /// Ensure a local loopback HTTP proxy tunnel (`"http://127.0.0.1:<port>"`) is listening
@@ -608,7 +636,10 @@ impl Tunnel {
                     let _ = up_udp.send_to(&cbuf[..n], up_relay_addr).await;
                 }
                 res = up_udp.recv_from(&mut ubuf) => {
-                    let Ok((n, _from)) = res else { break };
+                    let Ok((n, from)) = res else { break };
+                    if from.ip() != up_relay_addr.ip() && from.ip() != peer.ip() {
+                        continue;
+                    }
                     if n < 10 || ubuf[0] != 0 || ubuf[1] != 0 || ubuf[2] != 0 {
                         continue;
                     }

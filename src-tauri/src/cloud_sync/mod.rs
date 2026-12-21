@@ -342,13 +342,8 @@ pub fn save_config_quiet(cfg: &CloudSyncConfig) -> Result<()> {
 
 fn save_config_unlocked(cfg: &CloudSyncConfig) -> Result<()> {
     let p = config_path()?;
-    if let Some(parent) = p.parent() {
-        fs::create_dir_all(parent)?;
-    }
     let body = serde_json::to_vec_pretty(cfg)?;
-    let tmp = p.with_extension("json.tmp");
-    fs::write(&tmp, &body)?;
-    fs::rename(&tmp, &p).with_context(|| format!("save {}", p.display()))
+    crate::store::write_private(&p, &body).with_context(|| format!("save {}", p.display()))
 }
 
 fn merge_input(mut cfg: CloudSyncConfig, input: &CloudSyncSaveInput) -> CloudSyncConfig {
@@ -713,7 +708,11 @@ fn decode_seg(raw: &str) -> Option<String> {
         }
     }
     let s = String::from_utf8(out).ok()?;
-    if matches!(s.as_str(), "" | "." | "..") {
+    if matches!(s.as_str(), "" | "." | "..")
+        || s.contains('/')
+        || s.contains('\\')
+        || s.contains('\0')
+    {
         return None;
     }
     Some(s)

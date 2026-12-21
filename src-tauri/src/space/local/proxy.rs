@@ -181,7 +181,7 @@ pub(in crate::space) fn load() -> Result<ProxyStore> {
 fn save(s: &ProxyStore) -> Result<()> {
     let path = store::proxies_path()?;
     let body = serde_json::to_string_pretty(s)?;
-    fs::write(&path, &body)?;
+    store::write_private(&path, body.as_bytes())?;
     if let Ok(meta) = fs::metadata(&path) {
         if let Ok(mut g) = PROXY_STORE_CACHE.lock() {
             *g = Some((path, meta.modified().ok(), meta.len(), s.clone()));

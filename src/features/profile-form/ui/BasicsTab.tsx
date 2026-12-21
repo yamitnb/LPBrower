@@ -1,6 +1,6 @@
-/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
+/* Hallmark - pre-emit critique: P5 H5 E5 S5 R5 V5 */
 import { useId, useState } from "react";
-import { Input, cn } from "@proxyshard/shardx-ui-kit";
+import { Button, Input, cn } from "@proxyshard/shardx-ui-kit";
 import { PropertySheet } from "../../../shared/ui/peek";
 import { useT } from "../../../shared/i18n";
 import {
@@ -53,11 +53,11 @@ export function BasicsTab({ draft }: { draft: ProfileFormDraft }) {
           <div className="flex items-center gap-2">
             <ComputerIcon className="size-[19px] text-primary-base" />
             <h3 className="m-0 text-xs font-semibold text-text-strong-950">
-              {t("inlineEditor.osLabel") || "Hệ điều hành giả lập"}
+              {t("inlineEditor.osLabel")}
             </h3>
           </div>
           <span className="text-[11px] text-text-soft-400">
-            Ngẫu nhiên thông số luôn giữ nguyên OS đang chọn
+            {t("profileForm.osKeepHint")}
           </span>
         </div>
 
@@ -65,16 +65,18 @@ export function BasicsTab({ draft }: { draft: ProfileFormDraft }) {
           {OS_CARDS.map(({ id, label, desc, icon: Icon }) => {
             const active = currentOs === id;
             return (
-              <button
+              <Button
                 key={id}
                 type="button"
+                variant="neutral"
+                mode="stroke"
+                size="small"
                 aria-pressed={active}
                 onClick={() => void setFormOs(id)}
                 className={cn(
-                  "relative flex items-center gap-2.5 rounded-control border p-2.5 text-left transition-all cursor-pointer outline-hidden",
-                  "focus-visible:ring-2 focus-visible:ring-primary-base/25",
+                  "relative h-auto justify-start gap-2.5 rounded-control border p-2.5 text-left",
                   active
-                    ? "border-primary-base bg-primary-base/8 ring-1 ring-primary-base/30"
+                    ? "border-primary-base bg-primary-base/8 ring-1 ring-primary-base/30 hover:bg-primary-base/10"
                     : "border-stroke-soft-200 bg-bg-weak-50/40 hover:bg-bg-weak-50 hover:border-stroke-sub-300",
                 )}
               >
@@ -90,12 +92,12 @@ export function BasicsTab({ draft }: { draft: ProfileFormDraft }) {
                   <span className={cn("text-xs font-semibold truncate", active ? "text-primary-text" : "text-text-strong-950")}>
                     {label}
                   </span>
-                  <span className="text-[10.5px] text-text-soft-400 truncate">
+                  <span className="text-[10.5px] font-normal text-text-soft-400 truncate">
                     {desc}
                   </span>
                 </div>
                 {active && <CheckCircleIcon className="size-3.5 shrink-0 text-primary-base" />}
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -109,7 +111,7 @@ export function BasicsTab({ draft }: { draft: ProfileFormDraft }) {
         <div className="flex items-center gap-2 pb-1.5 border-b border-stroke-soft-200/70">
           <TagIcon className="size-[18px] text-primary-base" />
           <h3 className="m-0 text-xs font-semibold text-text-strong-950">
-            Taskbar Title, Phân loại &amp; Ghi chú
+            {t("profileForm.metadataSectionTitle")}
           </h3>
         </div>
         <PropertySheet>

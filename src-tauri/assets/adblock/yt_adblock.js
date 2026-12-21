@@ -1,8 +1,12 @@
-/* LPBrowser Built-in YouTube Ad Blocker (MAIN world, youtube.com only) */
+/* Built-in YouTube Ad Blocker (MAIN world, youtube.com only) */
 (function () {
   "use strict";
-  if (window.__lpbYtAdblockInstalled) return;
-  window.__lpbYtAdblockInstalled = true;
+  const guardKey = Symbol.for("yt.ad.guard");
+  if (Object.prototype.hasOwnProperty.call(document, guardKey)) return;
+  try {
+    Object.defineProperty(document, guardKey, { value: 1, enumerable: false });
+  } catch {}
+  const xhrUrls = new WeakMap();
 
   const AD_KEYS = [
     "adPlacements",
@@ -226,7 +230,7 @@
 
   const origXhrOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (method, url) {
-    this.__lpbYtUrl = typeof url === "string" ? url : String(url || "");
+    xhrUrls.set(this, typeof url === "string" ? url : String(url || ""));
     return origXhrOpen.apply(this, arguments);
   };
   const origRespText = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, "responseText");
@@ -235,7 +239,7 @@
       configurable: true,
       get() {
         const txt = origRespText.get.call(this);
-        const u = this.__lpbYtUrl || "";
+        const u = xhrUrls.get(this) || "";
         if (
           txt &&
           (u.includes("/youtubei/v1/player") ||

@@ -5,6 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { Button, Input, ProgressBar, Tooltip } from "@proxyshard/shardx-ui-kit";
 import { FolderIcon, KeyIcon } from "../../../shared/icons";
 import { useT } from "../../../shared/i18n";
+import { explainError } from "../../../shared/lib/errors";
 import { fmtBytes } from "../../../shared/lib/format";
 import { middleEllipsis } from "../../../shared/lib/middleEllipsis";
 import { toast } from "../../../shared/model/toast";
@@ -189,7 +190,7 @@ export function CloudProviderCard() {
         .then(setProbe)
         .catch(() => {});
     } catch (e) {
-      toast.fail({ title: t("cloudSync.googleConnectFailed"), detail: String(e) });
+      toast.fail({ title: t("cloudSync.googleConnectFailed"), detail: explainError(e) });
     } finally {
       setBusyAction(null);
     }
@@ -205,7 +206,7 @@ export function CloudProviderCard() {
       await useSync.getState().load();
       toast.ok(t("cloudSync.googleDisconnectedToast"));
     } catch (e) {
-      toast.fail({ title: t("cloudSync.saveFailed"), detail: String(e) });
+      toast.fail({ title: t("cloudSync.saveFailed"), detail: explainError(e) });
     } finally {
       setBusyAction(null);
     }
@@ -230,7 +231,7 @@ export function CloudProviderCard() {
       toast.ok(`${t("cloudSync.testOk")}${detail}`);
     } catch (e) {
       setProbe(null);
-      toast.fail({ title: t("cloudSync.testFailed"), detail: String(e) });
+      toast.fail({ title: t("cloudSync.testFailed"), detail: explainError(e) });
     } finally {
       setBusyAction(null);
     }
@@ -247,7 +248,7 @@ export function CloudProviderCard() {
       await useSync.getState().load();
       toast.ok(t("cloudSync.savedToast"));
     } catch (e) {
-      toast.fail({ title: t("cloudSync.saveFailed"), detail: String(e) });
+      toast.fail({ title: t("cloudSync.saveFailed"), detail: explainError(e) });
     } finally {
       setBusyAction(null);
     }
@@ -481,7 +482,7 @@ export function CloudProviderCard() {
               <Input
                 inputSize="xsmall"
                 label={t("cloudSync.webdavUserLabel")}
-                placeholder="username"
+                placeholder={t("cloudSync.webdavUserPlaceholder")}
                 value={webdavUsername}
                 onChange={(e) => setWebdavUsername(e.target.value)}
               />

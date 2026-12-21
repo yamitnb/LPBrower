@@ -400,6 +400,27 @@ pub fn active_server_and_token() -> Option<(String, String)> {
     Some((sess.server, tok))
 }
 
+/// Whether an LPBrowser account is currently signed in on this device.
+pub fn is_signed_in() -> bool {
+    load_saved().ok().and_then(|s| s.active).is_some()
+}
+
+/// Whether the active account session is allowed to use the local automation API.
+/// Returns `true` when no session is loaded (e.g. unit tests) or when the signed-in
+/// user is an admin or has `rules.api_access == true`.
+pub fn can_use_api() -> bool {
+    let Ok(s) = load_saved() else { return true };
+    let Some(sess) = s.active else { return true };
+    sess.admin || sess.rules.as_ref().map(|r| r.api_access).unwrap_or(true)
+}
+
+/// Whether the active account session is allowed to export cookies.
+pub fn can_export_cookies() -> bool {
+    let Ok(s) = load_saved() else { return true };
+    let Some(sess) = s.active else { return true };
+    sess.admin || sess.rules.as_ref().map(|r| r.export_cookies).unwrap_or(true)
+}
+
 /// Enforce account license status, expiration, and `rules.cloud_sync` before serving `/me/*`
 /// over an external Cloud Sync provider (Google Drive, S3/R2, WebDAV, Local Cloud Folder).
 pub fn check_cloud_sync_permission() -> Result<CloudCallerSummary, (u16, &'static str, String)> {
@@ -594,6 +615,9 @@ pub async fn login(server: &str, username: &str, password: &str) -> Result<Accou
     let workspace_key = workspace_key_of(&ans.team.id, &ans.account.id);
     store::set_account_workspace(Some(workspace_key.clone()));
     apply_workspace_data_root(Some(&workspace_key));
+    if let Ok(s) = crate::settings::ensure_secret() {
+        crate::api::set_secret(&s.api_secret);
+    }
 
     let (sync_srv, sync_tok, sync_team) =
         crate::cloud_sync::effective_sync_binding(&base, &ans.token, &ans.team.id);
@@ -691,6 +715,8 @@ pub async fn logout() -> Result<AccountState, String> {
         save_saved(&saved).map_err(|e| e.to_string())?;
     }
     crate::cloud_sync::invalidate_vault_cache().await;
+    crate::api::set_secret("");
+    crate::proxy_tunnel::clear_all();
 
     store::set_account_workspace(Some(UNAUTH_WORKSPACE.to_string()));
     store::set_data_root(None);

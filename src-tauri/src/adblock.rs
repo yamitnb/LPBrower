@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 
 /// Bump whenever manifest, bundled filter rules, cosmetic CSS, or YT script changes
 /// so existing installs refresh `<runtime_dir>/lpbrowser-adblock/` on next launch.
-pub const ADBLOCK_VERSION: &str = "2.2.1";
+pub const ADBLOCK_VERSION: &str = "2.2.2";
 
 const EXTENSION_DIR_NAME: &str = "lpbrowser-adblock";
 const VERSION_STAMP_FILE: &str = ".lpbrowser-adblock-version";
@@ -46,21 +46,40 @@ const COSMETIC_SEARCH_CSS: &str = include_str!("../assets/adblock/cosmetic_searc
 const COSMETIC_YT_CSS: &str = include_str!("../assets/adblock/cosmetic_yt.css");
 const YT_ADBLOCK_JS: &str = include_str!("../assets/adblock/yt_adblock.js");
 
-/// Marketer & Seller portals excluded from cosmetic CSS injection.
+/// Marketer, Seller, Auth & Checkout portals excluded from cosmetic CSS injection
+/// so multi-account logins, payment risk checks, and ad managers never see altered DOM.
 const EXCLUDED_MARKETER_DOMAINS: &[&str] = &[
     "ads.google.com",
     "adwords.google.com",
     "analytics.google.com",
     "tagmanager.google.com",
+    "accounts.google.com",
+    "studio.youtube.com",
     "adsmanager.facebook.com",
     "business.facebook.com",
+    "www.facebook.com",
     "ads.tiktok.com",
     "business.tiktok.com",
+    "seller.tiktok.com",
+    "seller-us.tiktok.com",
+    "seller-vn.tiktok.com",
     "seller.shopee.vn",
     "seller.shopee.com",
+    "seller.shopee.sg",
+    "seller.shopee.co.id",
+    "seller.shopee.co.th",
+    "seller.shopee.com.my",
+    "seller.shopee.ph",
     "banhang.shopee.vn",
     "sellercentral.amazon.com",
+    "sellercentral.amazon.co.uk",
+    "sellercentral.amazon.de",
+    "sellercentral.amazon.co.jp",
     "advertising.amazon.com",
+    "www.paypal.com",
+    "checkout.stripe.com",
+    "login.microsoftonline.com",
+    "appleid.apple.com",
 ];
 
 /// Top Vietnamese news & entertainment portals receiving scoped ABPVN cosmetic CSS.

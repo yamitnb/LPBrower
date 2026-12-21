@@ -1,6 +1,6 @@
 /* Hallmark - pre-emit critique: P5 H5 E5 S5 R5 V5 */
 import { useEffect, useRef, useState } from "react";
-import { Button, DialogModal, cn } from "@proxyshard/shardx-ui-kit";
+import { Button, DialogModal, IconButton, Input, Tooltip, cn } from "@proxyshard/shardx-ui-kit";
 import {
   ChevronDownIcon, DisplayIcon, FolderIcon, NavExtensionsIcon, NavFingerprintsIcon,
   RefreshIcon, RegenerateIcon,
@@ -59,18 +59,17 @@ function InlineFolderPicker({
 
   return (
     <>
-      <button
+      <Button
         ref={anchor}
         type="button"
+        variant="neutral"
+        mode="stroke"
+        size="xsmall"
         disabled={disabled}
         aria-expanded={open}
         aria-label={t("peek.folder")}
         onClick={() => setOpen((v) => !v)}
-        className={cn(
-          "inline-flex h-[34px] items-center justify-between gap-2 rounded-control border border-stroke-soft-200 bg-bg-white-0 px-2.5 text-xs transition-colors outline-hidden cursor-pointer",
-          "hover:border-stroke-sub-300 focus-visible:border-primary-base focus-visible:ring-2 focus-visible:ring-primary-base/15",
-          "disabled:opacity-50 disabled:cursor-not-allowed min-w-[160px] max-w-[210px]",
-        )}
+        className="h-[34px] min-w-[160px] max-w-[210px] justify-between gap-2 bg-bg-white-0 px-2.5 text-xs font-normal"
       >
         <span className="flex items-center gap-1.5 min-w-0">
           {value ? (
@@ -78,12 +77,12 @@ function InlineFolderPicker({
           ) : (
             <>
               <FolderIcon className="size-3.5 shrink-0 text-icon-soft-400" />
-              <span className="truncate text-text-soft-400">{t("peek.noFolder") || "Chọn thư mục"}</span>
+              <span className="truncate text-text-soft-400">{t("peek.noFolder")}</span>
             </>
           )}
         </span>
         <ChevronDownIcon className="size-3.5 shrink-0 text-icon-soft-400" />
-      </button>
+      </Button>
       <ComboPopover
         open={open}
         onOpenChange={setOpen}
@@ -181,7 +180,7 @@ export function ProfileFormDialog() {
     <DialogModal
       open={open}
       onOpenChange={(o) => { if (!o) closeProfileForm(); }}
-      title={mode === "create" ? (t("profileForm.createProfileTitle") || "Tạo hồ sơ mới") : readOnly ? t("profileForm.viewTitle", { name }) : (t("profileForm.editTitle", { name }) || `Chỉnh sửa ${name}`)}
+      title={mode === "create" ? t("profileForm.createProfileTitle") : readOnly ? t("profileForm.viewTitle", { name }) : t("profileForm.editTitle", { name })}
       size="xl"
       maxWidthClassName="max-w-[1060px] w-full"
       className="max-h-[calc(var(--viewport-h)*0.92)]! h-[88vh] min-h-[640px] flex flex-col"
@@ -189,7 +188,7 @@ export function ProfileFormDialog() {
       initialFocusRef={nameRef}
       {...(readOnly ? { cancelLabel: t("profileForm.close") } : {
         onConfirm: () => { commitFocusedField(); void saveProfileForm(); },
-        confirmLabel: saving ? t("profileForm.saving") : mode === "create" ? (t("profileForm.create") || "Tạo hồ sơ") : (t("profileForm.save") || "Lưu thay đổi"),
+        confirmLabel: saving ? t("profileForm.saving") : mode === "create" ? t("profileForm.create") : t("profileForm.save"),
       })}
       isLoading={saving}
       isDisabled={!canSave(s)}
@@ -200,29 +199,29 @@ export function ProfileFormDialog() {
           {/* Top Command Strip: LPB|Name + Folder + Randomize */}
           <div className="flex flex-wrap items-center gap-2.5 rounded-panel border border-stroke-soft-200 bg-bg-weak-50/70 p-2.5">
             {/* Clean Profile Name Input Group */}
-            <div className="flex flex-1 min-w-[240px] items-center rounded-control border border-stroke-soft-200 bg-bg-white-0 focus-within:border-primary-base focus-within:ring-2 focus-within:ring-primary-base/15 transition-all h-[34px] overflow-hidden">
-              <input
-                ref={nameRef}
-                type="text"
-                required
-                disabled={saving || !!readOnly}
-                aria-label={t("profileForm.name") || "Tên hồ sơ"}
-                aria-invalid={!!problems.name || undefined}
-                value={draft.form.name}
-                placeholder="Nhập tên hồ sơ (VD: Ads-01, Shopee...)"
-                onChange={(e) => patchForm({ name: e.target.value })}
-                className="h-full min-w-0 flex-1 bg-transparent px-3 text-[13px] font-medium text-text-strong-950 placeholder:text-text-soft-400 placeholder:font-normal outline-hidden"
-              />
-              <button
+            <div className="flex flex-1 min-w-[240px] items-center gap-1.5">
+              <div className="min-w-0 flex-1">
+                <Input
+                  ref={nameRef}
+                  type="text"
+                  required
+                  inputSize="xsmall"
+                  disabled={saving || !!readOnly}
+                  aria-label={t("profileForm.name")}
+                  aria-invalid={!!problems.name || undefined}
+                  value={draft.form.name}
+                  placeholder={t("profileForm.namePlaceholder")}
+                  onChange={(e) => patchForm({ name: e.target.value })}
+                />
+              </div>
+              <IconButton
                 type="button"
+                size="small"
                 disabled={saving || !!readOnly}
                 onClick={() => patchForm({ name: nextName() })}
-                title="Gợi ý tên tự động tiếp theo"
-                aria-label="Gợi ý tên tự động tiếp theo"
-                className="flex h-full items-center px-2.5 text-icon-soft-400 hover:text-text-strong-950 hover:bg-bg-weak-50 transition-colors cursor-pointer disabled:opacity-40 border-l border-stroke-soft-200/70"
-              >
-                <RefreshIcon className="size-3.5" />
-              </button>
+                label={t("profileForm.suggestNextName")}
+                icon={<RefreshIcon className="size-3.5" />}
+              />
             </div>
 
             {/* Inline Folder Picker */}
@@ -234,19 +233,20 @@ export function ProfileFormDialog() {
             />
 
             {/* Primary Quick Action: Randomize Specs (locks OS) */}
-            <Button
-              type="button"
-              variant="primary"
-              mode="lighter"
-              size="xsmall"
-              className="shrink-0 h-[34px] px-3 font-medium"
-              disabled={saving || !!readOnly}
-              leftIcon={<RegenerateIcon className="size-3.5" />}
-              onClick={() => void randomizeFingerprint()}
-              title="Tạo ngẫu nhiên lại thông số cấu hình và giữ nguyên hệ điều hành đang chọn"
-            >
-              {t("profileForm.randomizeSpecs") || "Ngẫu nhiên thông số"}
-            </Button>
+            <Tooltip content={t("profileForm.randomizeKeepOsHint")}>
+              <Button
+                type="button"
+                variant="primary"
+                mode="lighter"
+                size="xsmall"
+                className="shrink-0 h-[34px] px-3 font-medium"
+                disabled={saving || !!readOnly}
+                leftIcon={<RegenerateIcon className="size-3.5" />}
+                onClick={() => void randomizeFingerprint()}
+              >
+                {t("profileForm.randomizeSpecs")}
+              </Button>
+            </Tooltip>
           </div>
 
           {problems.name && s.tried && (
@@ -266,28 +266,24 @@ export function ProfileFormDialog() {
               const hasError = value === "basics" && (!!problems.name || (!!passwordProblem && s.tried));
               const isChanged = changed.has(value) || (value === "basics" && changed.has("proxy"));
               return (
-                <button
+                <Button
                   key={value}
                   type="button"
                   role="tab"
                   aria-selected={selected}
+                  variant={selected ? "primary" : "neutral"}
+                  mode={selected ? "filled" : "ghost"}
+                  size="xsmall"
                   onClick={() => setProfileFormTab(value)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-control px-3 py-1.5 text-xs font-medium transition-all cursor-pointer outline-hidden",
-                    "focus-visible:ring-2 focus-visible:ring-primary-base/30",
-                    selected
-                      ? "bg-primary-base text-white shadow-2xs"
-                      : "text-text-sub-600 hover:bg-bg-weak-50 hover:text-text-strong-950",
-                  )}
+                  leftIcon={<Icon className={cn("size-[18px]", selected ? "text-white" : "text-icon-sub-600")} />}
                 >
-                  <Icon className={cn("size-[18px]", selected ? "text-white" : "text-icon-sub-600")} />
                   <span>{label}</span>
                   {hasError ? (
                     <span className="size-1.5 rounded-full bg-error-base" aria-label={t("profileForm.tabError")} />
                   ) : isChanged ? (
                     <span className={cn("size-1.5 rounded-full", selected ? "bg-white/80" : "bg-primary-base")} aria-label={t("profileForm.tabChanged")} />
                   ) : null}
-                </button>
+                </Button>
               );
             })}
           </div>

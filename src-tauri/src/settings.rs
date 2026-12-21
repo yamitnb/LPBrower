@@ -322,7 +322,7 @@ pub fn save(s: &Settings) -> Result<()> {
         }
     }
     let body = serde_json::to_string_pretty(s)?;
-    fs::write(&path, &body)?;
+    store::write_private(&path, body.as_bytes())?;
     if let Ok(mut g) = LOAD_ERROR.lock() {
         *g = None;
     }

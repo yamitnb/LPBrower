@@ -215,13 +215,13 @@
    sits at L 0.586, not 0.6: at equal L it is the brightest hue and fell to
    2.89:1 on the current sidebar item. */
 :root {
-  /* LPBrower - Pure Light & Modern Palette (Clean, High Performance) */
+  /* LPBrowser - Pure Light & Modern Palette (WCAG AA contrast verified) */
   --color-primary-base: #2563eb;
   --primary-text: #1d4ed8;
-  --primary-tint: #eff6ff;
-  --primary-tint-hover: #dbeafe;
+  --primary-tint: #2563eb1c;
+  --primary-tint-hover: #2563eb2b;
   --focus: #2563eb;
-  --bg-selected: #eff6ff;
+  --bg-selected: #2563eb1c;
   --bg-canvas: #f8fafc;
   --bg-page: #f8fafc;
   --bg-white-0: #ffffff;
@@ -236,7 +236,7 @@
   --bg-row-selected-hover: #dbeafe;
   --text-strong-950: #0f172a;
   --text-sub-600: #334155;
-  --text-soft-400: #64748b;
+  --text-soft-400: #475569;
   --stroke-soft-200: #e2e8f0;
   --stroke-sub-300: #cbd5e1;
 
@@ -257,6 +257,32 @@
   --label-chip-ink: #000;
 }
 [data-theme="dark"] {
+  /* LPBrowser Dark Mode tokens — mirrors kit elevation ladder with Royal Blue accent */
+  --color-primary-base: #2563eb;
+  --primary-text: #93c5fd;
+  --primary-text-on-highlight: #bfdbfe;
+  --primary-tint: #2563eb33;
+  --primary-tint-hover: #2563eb47;
+  --focus: #93c5fd;
+  --bg-selected: #2563eb33;
+  --bg-canvas: #121212;
+  --bg-page: var(--bg-white-0);
+  --bg-white-0: #191919;
+  --bg-raised: #222222;
+  --bg-popover: #343434;
+  --bg-tile: #222222;
+  --bg-tile-fill: #ffffff0a;
+  --bg-tile-hover: #ffffff17;
+  --bg-row-hover: #252525;
+  --bg-row-hover-tile: #2d2d2d;
+  --bg-row-selected: #1e2947;
+  --bg-row-selected-hover: #28365c;
+  --text-strong-950: #ededed;
+  --text-sub-600: #bababa;
+  --text-soft-400: #9e9e9e;
+  --stroke-soft-200: #ffffff0f;
+  --stroke-sub-300: #ffffff1c;
+
   --label-blue: #56aafb;
   --label-violet: #b988fb;
   --label-magenta: #fb5dd0;

@@ -1,4 +1,4 @@
-import { cn } from "@proxyshard/shardx-ui-kit";
+import { Button, cn } from "@proxyshard/shardx-ui-kit";
 import type { AdBlockMode } from "../../../../entities/profile";
 import { useAdblock } from "../../../../entities/settings";
 import { AdBlockOffIcon, AdBlockOnIcon } from "../../../../shared/icons";
@@ -36,18 +36,20 @@ export function AdBlockRow({
           {options.map((opt) => {
             const active = value === opt.id;
             return (
-              <button
+              <Button
                 key={opt.id}
                 type="button"
                 role="radio"
                 aria-checked={active}
                 data-adblock-option={opt.id}
+                variant="neutral"
+                mode="ghost"
+                size="2xsmall"
                 onClick={() => onChange(opt.id)}
                 className={cn(
-                  "inline-flex h-[24px] cursor-pointer items-center gap-1.5 rounded-[5px] px-2.5 text-[12px] font-medium transition-all outline-hidden",
-                  "focus-visible:ring-2 focus-visible:ring-primary-base/25",
+                  "h-[24px] gap-1.5 rounded-[5px] px-2.5 text-[12px] font-medium",
                   active
-                    ? "bg-bg-white-0 text-text-strong-950 shadow-xs ring-1 ring-inset ring-stroke-soft-200"
+                    ? "bg-bg-white-0 text-text-strong-950 shadow-xs ring-1 ring-inset ring-stroke-soft-200 hover:bg-bg-white-0"
                     : "text-text-sub-600 hover:text-text-strong-950",
                 )}
               >
@@ -59,7 +61,7 @@ export function AdBlockRow({
                   )
                 )}
                 <span>{opt.label}</span>
-              </button>
+              </Button>
             );
           })}
         </div>

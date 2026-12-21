@@ -1,3 +1,4 @@
+import { t } from "../../../shared/i18n";
 import type { AccountRuleKey, AccountRules, PlanTier } from "../model/types";
 import type { CreateDurationPreset } from "./license";
 
@@ -15,7 +16,7 @@ export type SemanticTone =
 
 export type PlanMeta = {
   id: PlanTier;
-  label: string;
+  labelKey: string;
   short: string;
   tone: SemanticTone;
   defaultPreset: CreateDurationPreset;
@@ -27,7 +28,7 @@ export type PlanMeta = {
 export const PLAN_META: Record<PlanTier, PlanMeta> = {
   trial: {
     id: "trial",
-    label: "Dùng thử",
+    labelKey: "accountRoles.planTrial",
     short: "Trial",
     tone: "teal",
     defaultPreset: "7d",
@@ -44,7 +45,7 @@ export const PLAN_META: Record<PlanTier, PlanMeta> = {
   },
   starter: {
     id: "starter",
-    label: "Cơ bản",
+    labelKey: "accountRoles.planStarter",
     short: "Starter",
     tone: "sky",
     defaultPreset: "30d",
@@ -61,7 +62,7 @@ export const PLAN_META: Record<PlanTier, PlanMeta> = {
   },
   pro: {
     id: "pro",
-    label: "Chuyên nghiệp",
+    labelKey: "accountRoles.planPro",
     short: "Pro",
     tone: "violet",
     defaultPreset: "30d",
@@ -78,7 +79,7 @@ export const PLAN_META: Record<PlanTier, PlanMeta> = {
   },
   business: {
     id: "business",
-    label: "Doanh nghiệp",
+    labelKey: "accountRoles.planBusiness",
     short: "Business",
     tone: "amber",
     defaultPreset: "180d",
@@ -95,7 +96,7 @@ export const PLAN_META: Record<PlanTier, PlanMeta> = {
   },
   vip: {
     id: "vip",
-    label: "VIP",
+    labelKey: "accountRoles.planVip",
     short: "VIP",
     tone: "rose",
     defaultPreset: "365d",
@@ -112,7 +113,7 @@ export const PLAN_META: Record<PlanTier, PlanMeta> = {
   },
   lifetime: {
     id: "lifetime",
-    label: "Trọn đời",
+    labelKey: "accountRoles.planLifetime",
     short: "Lifetime",
     tone: "emerald",
     defaultPreset: "lifetime",
@@ -131,56 +132,60 @@ export const PLAN_META: Record<PlanTier, PlanMeta> = {
 
 export const PLAN_ORDER: PlanTier[] = ["trial", "starter", "pro", "business", "vip", "lifetime"];
 
+export function planLabel(meta: PlanMeta): string {
+  return t(meta.labelKey);
+}
+
 export type RuleMeta = {
   key: AccountRuleKey;
-  label: string;
-  short: string;
+  labelKey: string;
+  shortKey: string;
   tone: SemanticTone;
-  desc: string;
+  descKey: string;
 };
 
 export const RULE_DEFS: RuleMeta[] = [
   {
     key: "cloud_sync",
-    label: "Đồng bộ đám mây",
-    short: "Đồng bộ",
+    labelKey: "accountRoles.ruleCloudSyncLabel",
+    shortKey: "accountRoles.ruleCloudSyncShort",
     tone: "sky",
-    desc: "Đồng bộ hồ sơ và phiên làm việc đa máy tính",
+    descKey: "accountRoles.ruleCloudSyncDesc",
   },
   {
     key: "proxy_socks5",
-    label: "Proxy SOCKS5/UDP",
-    short: "Proxy",
+    labelKey: "accountRoles.ruleProxySocks5Label",
+    shortKey: "accountRoles.ruleProxySocks5Short",
     tone: "emerald",
-    desc: "Định tuyến SOCKS5, UDP Relay và chống rò rỉ WebRTC",
+    descKey: "accountRoles.ruleProxySocks5Desc",
   },
   {
     key: "automation",
-    label: "Tự động hóa",
-    short: "Tự động",
+    labelKey: "accountRoles.ruleAutomationLabel",
+    shortKey: "accountRoles.ruleAutomationShort",
     tone: "violet",
-    desc: "Chạy kịch bản tự động hóa trình duyệt",
+    descKey: "accountRoles.ruleAutomationDesc",
   },
   {
     key: "extensions",
-    label: "Tiện ích mở rộng",
-    short: "Tiện ích",
+    labelKey: "accountRoles.ruleExtensionsLabel",
+    shortKey: "accountRoles.ruleExtensionsShort",
     tone: "indigo",
-    desc: "Cài đặt và đồng bộ kho tiện ích mở rộng",
+    descKey: "accountRoles.ruleExtensionsDesc",
   },
   {
     key: "api_access",
-    label: "Local API / CDP",
-    short: "API/CDP",
+    labelKey: "accountRoles.ruleApiAccessLabel",
+    shortKey: "accountRoles.ruleApiAccessShort",
     tone: "amber",
-    desc: "Kết nối tự động hóa qua Local API và CDP",
+    descKey: "accountRoles.ruleApiAccessDesc",
   },
   {
     key: "export_cookies",
-    label: "Xuất / Nhập Cookie",
-    short: "Cookie",
+    labelKey: "accountRoles.ruleExportCookiesLabel",
+    shortKey: "accountRoles.ruleExportCookiesShort",
     tone: "rose",
-    desc: "Cho phép xuất và nhập tệp Cookie hồ sơ",
+    descKey: "accountRoles.ruleExportCookiesDesc",
   },
 ];
 
@@ -243,31 +248,31 @@ export function getDurationTier(
   nowSecs = Math.floor(Date.now() / 1000),
 ): DurationTierInfo {
   if (params.active === false) {
-    return { key: "disabled", label: "Đã khóa", tone: "neutral", daysLeft: null };
+    return { key: "disabled", label: t("accountRoles.durDisabled"), tone: "neutral", daysLeft: null };
   }
   const exp = params.expires_at;
   if (exp == null || exp <= 0) {
-    return { key: "lifetime", label: "Vĩnh viễn", tone: "emerald", daysLeft: null };
+    return { key: "lifetime", label: t("accountRoles.durLifetime"), tone: "emerald", daysLeft: null };
   }
   const rem = exp - nowSecs;
   if (rem <= 0) {
-    return { key: "expired", label: "Đã hết hạn", tone: "danger", daysLeft: 0 };
+    return { key: "expired", label: t("accountRoles.durExpired"), tone: "danger", daysLeft: 0 };
   }
   if (rem < 86_400) {
     const hrs = Math.max(1, Math.ceil(rem / 3600));
-    return { key: "today", label: `Còn ${hrs} giờ`, tone: "orange", daysLeft: 1 };
+    return { key: "today", label: t("accountRoles.durHoursLeft", { n: hrs }), tone: "orange", daysLeft: 1 };
   }
   const days = Math.ceil(rem / 86_400);
   if (days <= 7) {
-    return { key: "soon", label: `Sắp hết hạn (${days} ngày)`, tone: "amber", daysLeft: days };
+    return { key: "soon", label: t("accountRoles.durSoonDays", { n: days }), tone: "amber", daysLeft: days };
   }
   if (days <= 30) {
-    return { key: "month", label: `Còn ${days} ngày`, tone: "sky", daysLeft: days };
+    return { key: "month", label: t("accountRoles.durDaysLeft", { n: days }), tone: "sky", daysLeft: days };
   }
   if (days <= 90) {
-    return { key: "quarter", label: `Còn ${days} ngày`, tone: "emerald", daysLeft: days };
+    return { key: "quarter", label: t("accountRoles.durDaysLeft", { n: days }), tone: "emerald", daysLeft: days };
   }
-  return { key: "long", label: `Dài hạn (${days} ngày)`, tone: "indigo", daysLeft: days };
+  return { key: "long", label: t("accountRoles.durLongDays", { n: days }), tone: "indigo", daysLeft: days };
 }
 
 export function getAccountRoleClass(

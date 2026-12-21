@@ -11,6 +11,15 @@ const TONE: Record<WorkerState["status"], string> = {
   stopped: "text-text-soft-400",
 };
 
+const WORKER_STATUS_KEY: Record<WorkerState["status"], string> = {
+  queued: "fleetMonitor.workerQueued",
+  starting: "fleetMonitor.workerStarting",
+  running: "fleetMonitor.workerRunning",
+  done: "fleetMonitor.workerDone",
+  failed: "fleetMonitor.workerFailed",
+  stopped: "fleetMonitor.workerStopped",
+};
+
 /** A second window: every browser in every run, one row each. */
 export function FleetMonitor() {
   const t = useT();
@@ -31,7 +40,10 @@ export function FleetMonitor() {
   return (
     <div className="flex h-screen flex-col gap-2 bg-bg-white-0 p-3 ring-1 ring-inset ring-stroke-soft-200">
       <div className="text-ui text-text-strong-950">
-        Fleet {busy.length > 0 && <span className="text-text-soft-400">({busy.length} running)</span>}
+        {t("fleetMonitor.title")}{" "}
+        {busy.length > 0 && (
+          <span className="text-text-soft-400">{t("fleetMonitor.runningCount", { n: busy.length })}</span>
+        )}
       </div>
 
       {runs.length === 0 ? (
@@ -48,7 +60,7 @@ export function FleetMonitor() {
                   {r.trigger === "schedule" && <span data-scheduled className="shrink-0 text-secondary text-text-soft-400">{t("schedule.scheduledRun")}</span>}
                 </span>
                 <span className="text-secondary text-text-soft-400">
-                  {r.running ? "running" : "finished"}
+                  {r.running ? t("fleetMonitor.statusRunning") : t("fleetMonitor.statusFinished")}
                 </span>
               </div>
               {/* Workers are the run's thread slots, in order; profile_id is empty until a slot takes one. */}
@@ -69,8 +81,10 @@ export function FleetMonitor() {
                     {w.steps_total > 0 ? `${w.step}/${w.steps_total}` : "—"}
                   </div>
                   <div className={`text-right text-secondary ${TONE[w.status]}`}>
-                    {w.status}
-                    {w.pass > 0 && <span className="text-text-soft-400"> pass {w.pass}</span>}
+                    {t(WORKER_STATUS_KEY[w.status])}
+                    {w.pass > 0 && (
+                      <span className="text-text-soft-400"> {t("fleetMonitor.passCount", { n: w.pass })}</span>
+                    )}
                   </div>
                 </div>
               ))}

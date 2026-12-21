@@ -124,10 +124,15 @@ const KNOWN: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bis already running\b/i, "errors.alreadyRunning"],
   [/\bnot installed yet\b/i, "errors.engineMissing"],
   // A start or a GPU check while the engine folder is swapped (runtime.rs UPDATING).
-  [/\bthe (ShardBrowser|LPBrower) engine is being updated\b/i, "errors.engineUpdating"],
-  [/\bHost platform has no published (ShardBrowser|LPBrower) engine archive\b/i, "errors.engineNoPlatform"],
+  [/\bthe (ShardBrowser|LPBrower|LPBrowser) engine is being updated\b/i, "errors.engineUpdating"],
+  [/\bHost platform has no published (ShardBrowser|LPBrower|LPBrowser) engine archive\b/i, "errors.engineNoPlatform"],
   [/\bbound to a proxy that no longer exists\b/i, "errors.proxyMissing"],
-  [/\bauth failed\b|\bno acceptable auth method\b/i, "errors.proxyAuth"],
+  [/\bauth failed\b|\bno acceptable auth method\b|\bproxy rejected the username or password\b|\bproxy wants a username and password\b|\bproxy accepted neither anonymous\b|CONNECT failed: HTTP\/1\.\d 407\b/i, "errors.proxyAuth"],
+  [/\bcloud_sync_bad_passphrase\b/i, "errors.cloudSyncBadPassphrase"],
+  [/\bcloud_sync_bad_format\b|\bcloud_sync_decrypt_failed\b/i, "errors.cloudSyncBadFormat"],
+  [/\bcloud_sync_invalid_key\b/i, "errors.cloudSyncInvalidKey"],
+  [/\baccount_rule_export_cookies_denied\b/i, "errors.exportCookiesDenied"],
+  [/\bnot a valid Windows binary\b|\binvalid launcher archive\b/i, "errors.updateBadBinary"],
   [/\btimed out\b|\bos error (?:60|10060)\b/i, "errors.timedOut"],
   [/error sending request|dns error|connection refused|network is unreachable|\bos error (?:51|61|65|10051|10061|10065)\b/i, "errors.offline"],
   [/every geo source failed/i, "errors.geoFailed"],
@@ -179,7 +184,7 @@ export function explainError(e: unknown): string | undefined {
   const room = /\bnot enough free disk space (?:for the update|to unpack it): it needs (?:about )?(\d+) MB,? (?:and )?(\d+) MB is free\b/i.exec(raw);
   if (room) return t("errors.diskSpace", { need: fmtBytes(Number(room[1]) * 2 ** 20), free: fmtBytes(Number(room[2]) * 2 ** 20) });
   // runtime.rs runtime_install, refused for the launcher's version.
-  const old = /\bneeds (?:ShardBrowser|LPBrower) Launcher (\S+) or newer\b.*?\byou are on (\S+?)\.(?:\s|$)/i.exec(raw);
+  const old = /\bneeds (?:ShardBrowser|LPBrower|LPBrowser)(?: Launcher)? (\S+) or newer\b.*?\byou are on (\S+?)\.(?:\s|$)/i.exec(raw);
   if (old) return t("errors.engineNeedsLauncher", { need: old[1], have: old[2] });
   for (const [re, key] of KNOWN) if (re.test(raw)) return t(key);
   return raw;

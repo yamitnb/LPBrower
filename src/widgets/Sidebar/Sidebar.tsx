@@ -66,6 +66,7 @@ import {
   accountError,
   getPlanMeta,
   getSidebarAccountNavClass,
+  planLabel,
   useAccount,
 } from "../../entities/account";
 import { syncError, useSync } from "../../entities/sync";
@@ -984,8 +985,8 @@ function AccountItem({ compact }: { compact: boolean }) {
         ? <SyncOffIcon className="size-[14px] text-warning-base" />
         : <SyncedIcon className="size-[14px] text-success-base" />;
   const menuHeading = session.admin
-    ? `@${session.username} — Admin`
-    : `@${session.username} — ${planMeta.label}`;
+    ? `@${session.username} — ${t("accountRoles.adminLabel")}`
+    : `@${session.username} — ${planLabel(planMeta)}`;
 
   return (
     <>

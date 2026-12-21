@@ -51,6 +51,8 @@ export {
   getDurationTier,
   getPlanMeta,
   getSidebarAccountNavClass,
+  isPlanTier,
+  planLabel,
   resolveAccountRules,
   type DurationTierInfo,
   type DurationTierKey,

@@ -74,10 +74,36 @@ fn sha256_hex(data: &[u8]) -> String {
 }
 
 // ============================================================================
-// Unified Object Store Dispatch
+// Unified Object Store Dispatch & Key Validation
 // ============================================================================
 
+/// Strictly validate cloud vault object keys before passing them to any storage
+/// driver (LocalFolder, WebDAV, S3, Google Drive). Blocks path traversal (`../`),
+/// absolute paths, Drive query injection, and control characters.
+pub(crate) fn validate_object_key(key: &str) -> Result<()> {
+    if key == "lpbrowser-index.lpb" {
+        return Ok(());
+    }
+    let body = key
+        .strip_prefix("sess-")
+        .or_else(|| key.strip_prefix("pkg-"))
+        .and_then(|rest| rest.strip_suffix(".lpb"));
+    let Some(stem) = body else {
+        bail!("cloud_sync_invalid_key: Invalid cloud vault object key");
+    };
+    if stem.is_empty()
+        || stem.len() > 64
+        || !stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        bail!("cloud_sync_invalid_key: Invalid cloud vault object key");
+    }
+    Ok(())
+}
+
 pub async fn get_object(cfg: &mut CloudSyncConfig, key: &str) -> Result<Option<Vec<u8>>> {
+    validate_object_key(key)?;
     match cfg.provider {
         CloudProviderKind::LpbrowserCloud => bail!("LPBrowser Cloud uses native /me endpoints"),
         CloudProviderKind::GoogleDrive => gdrive_get(cfg, key).await,
@@ -88,6 +114,7 @@ pub async fn get_object(cfg: &mut CloudSyncConfig, key: &str) -> Result<Option<V
 }
 
 pub async fn put_object(cfg: &mut CloudSyncConfig, key: &str, data: Vec<u8>) -> Result<()> {
+    validate_object_key(key)?;
     match cfg.provider {
         CloudProviderKind::LpbrowserCloud => bail!("LPBrowser Cloud uses native /me endpoints"),
         CloudProviderKind::GoogleDrive => gdrive_put(cfg, key, data).await,
@@ -98,6 +125,7 @@ pub async fn put_object(cfg: &mut CloudSyncConfig, key: &str, data: Vec<u8>) -> 
 }
 
 pub async fn delete_object(cfg: &mut CloudSyncConfig, key: &str) -> Result<()> {
+    validate_object_key(key)?;
     match cfg.provider {
         CloudProviderKind::LpbrowserCloud => bail!("LPBrowser Cloud uses native /me endpoints"),
         CloudProviderKind::GoogleDrive => gdrive_delete(cfg, key).await,
@@ -269,26 +297,42 @@ pub async fn google_oauth_connect(cfg: &mut CloudSyncConfig) -> Result<CloudProb
             let parsed = url::Url::parse(&format!("http://127.0.0.1{path_part}"))?;
             let params: HashMap<String, String> = parsed.query_pairs().into_owned().collect();
 
-            if let Some(err) = params.get("error") {
-                let html = oauth_callback_html(
-                    false,
-                    "Đăng nhập Google Drive đã bị hủy",
-                    &format!("Google trả về: {err}. Bạn có thể đóng tab này và thử lại trong LPBrowser."),
-                );
-                let _ = write_http_html(&mut stream, 400, &html).await;
-                bail!("Đăng nhập Google Drive thất bại hoặc bị từ chối ({err})");
-            }
-
             let got_state = params.get("state").map(String::as_str).unwrap_or("");
-            let got_code = params.get("code").cloned().unwrap_or_default();
-            if got_state != expected_state || got_code.is_empty() {
+            if got_state != expected_state {
+                // Ignore stray or spoofed localhost requests instead of aborting the live OAuth flow.
                 let html = oauth_callback_html(
                     false,
                     "Xác thực OAuth không hợp lệ",
-                    "Mã phiên (state/code) không khớp. Vui lòng thử lại từ LPBrowser.",
+                    "Mã phiên (state) không khớp. Vui lòng hoàn tất đăng nhập từ cửa sổ trình duyệt LPBrowser đã mở.",
                 );
                 let _ = write_http_html(&mut stream, 400, &html).await;
-                bail!("Phản hồi OAuth từ Google không hợp lệ (sai state hoặc thiếu code)");
+                continue;
+            }
+
+            if let Some(err) = params.get("error") {
+                let safe_err: String = err
+                    .chars()
+                    .take(64)
+                    .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+                    .collect();
+                let html = oauth_callback_html(
+                    false,
+                    "Đăng nhập Google Drive đã bị hủy",
+                    &format!("Google trả về: {safe_err}. Bạn có thể đóng tab này và thử lại trong LPBrowser."),
+                );
+                let _ = write_http_html(&mut stream, 400, &html).await;
+                bail!("Đăng nhập Google Drive thất bại hoặc bị từ chối ({safe_err})");
+            }
+
+            let got_code = params.get("code").cloned().unwrap_or_default();
+            if got_code.is_empty() {
+                let html = oauth_callback_html(
+                    false,
+                    "Xác thực OAuth không hợp lệ",
+                    "Thiếu mã xác thực (code). Vui lòng thử lại từ LPBrowser.",
+                );
+                let _ = write_http_html(&mut stream, 400, &html).await;
+                continue;
             }
 
             let html = oauth_callback_html(
@@ -373,7 +417,7 @@ async fn write_http_html(
 ) -> std::io::Result<()> {
     let reason = if status == 200 { "OK" } else { "Bad Request" };
     let head = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         html.len()
     );
     stream.write_all(head.as_bytes()).await?;
@@ -381,18 +425,35 @@ async fn write_http_html(
     stream.flush().await
 }
 
+fn html_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 fn oauth_callback_html(ok: bool, title: &str, message: &str) -> String {
     let accent = if ok { "#10b981" } else { "#ef4444" };
     let badge = if ok { "✓ Kết nối hoàn tất" } else { "✕ Kết nối chưa hoàn tất" };
+    let safe_title = html_escape(title);
+    let safe_message = html_escape(message);
     format!(
-        r#"<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>{title}</title>
+        r#"<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>{safe_title}</title>
 <style>
 body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1120;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}}
 .card{{max-width:440px;padding:32px;border-radius:16px;background:#111c33;border:1px solid rgba(148,163,184,.18);box-shadow:0 20px 50px rgba(0,0,0,.45);text-align:center;}}
 .pill{{display:inline-block;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:700;background:{accent}22;color:{accent};border:1px solid {accent}55;margin-bottom:14px;}}
 h1{{margin:0 0 10px;font-size:20px;}}
 p{{margin:0;color:#94a3b8;font-size:14px;line-height:1.55;}}
-</style></head><body><div class="card"><div class="pill">{badge}</div><h1>{title}</h1><p>{message}</p></div></body></html>"#
+</style></head><body><div class="card"><div class="pill">{badge}</div><h1>{safe_title}</h1><p>{safe_message}</p></div></body></html>"#
     )
 }
 
@@ -603,7 +664,7 @@ async fn gdrive_find_file_id(
     }
     let token = ensure_gdrive_token(cfg).await?;
     let client = http_client()?;
-    let safe_key = key.replace('\'', "\\'");
+    let safe_key = key.replace('\\', "\\\\").replace('\'', "\\'");
     let q = format!("name = '{safe_key}' and '{folder_id}' in parents and trashed = false");
     let mut url = url::Url::parse("https://www.googleapis.com/drive/v3/files")?;
     url.query_pairs_mut()
@@ -1121,15 +1182,25 @@ fn folder_probe(cfg: &CloudSyncConfig) -> Result<CloudProbeInfo> {
     }
     Ok(CloudProbeInfo {
         ok: true,
-        provider_label: "Thư mục Cloud".into(),
+        provider_label: "Local Cloud Folder".into(),
         account_label: Some(dir.display().to_string()),
         used_bytes: Some(used),
         total_bytes: None,
     })
 }
 
+fn folder_safe_path(cfg: &CloudSyncConfig, key: &str) -> Result<(PathBuf, PathBuf)> {
+    validate_object_key(key)?;
+    let dir = resolve_local_vault_dir(cfg)?;
+    let target = dir.join(key);
+    if target.parent() != Some(dir.as_path()) {
+        bail!("cloud_sync_invalid_key: Resolved path escapes local vault directory");
+    }
+    Ok((dir, target))
+}
+
 fn folder_get(cfg: &CloudSyncConfig, key: &str) -> Result<Option<Vec<u8>>> {
-    let path = resolve_local_vault_dir(cfg)?.join(key);
+    let (_, path) = folder_safe_path(cfg, key)?;
     match fs::read(&path) {
         Ok(b) => Ok(Some(b)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -1138,8 +1209,7 @@ fn folder_get(cfg: &CloudSyncConfig, key: &str) -> Result<Option<Vec<u8>>> {
 }
 
 fn folder_put(cfg: &CloudSyncConfig, key: &str, data: &[u8]) -> Result<()> {
-    let dir = resolve_local_vault_dir(cfg)?;
-    let target = dir.join(key);
+    let (dir, target) = folder_safe_path(cfg, key)?;
     let tmp = dir.join(format!(".lpbtmp-{}-{key}", uuid::Uuid::new_v4().simple()));
     fs::write(&tmp, data).with_context(|| format!("Không thể ghi tạm {}", tmp.display()))?;
     if target.exists() {
@@ -1150,7 +1220,7 @@ fn folder_put(cfg: &CloudSyncConfig, key: &str, data: &[u8]) -> Result<()> {
 }
 
 fn folder_delete(cfg: &CloudSyncConfig, key: &str) -> Result<()> {
-    let path = resolve_local_vault_dir(cfg)?.join(key);
+    let (_, path) = folder_safe_path(cfg, key)?;
     match fs::remove_file(&path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -1170,5 +1240,31 @@ mod tests {
         let auth = &headers[2].1;
         assert!(auth.starts_with("AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/"));
         assert!(auth.contains("/auto/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature="));
+    }
+
+    #[test]
+    fn object_key_validator_blocks_traversal_and_injection() {
+        assert!(validate_object_key("lpbrowser-index.lpb").is_ok());
+        assert!(validate_object_key("sess-0123456789abcdef0123456789abcdef.lpb").is_ok());
+        assert!(validate_object_key("pkg-abc_123-XYZ.lpb").is_ok());
+        for bad in [
+            "../secret.json",
+            "sess-../../etc/passwd.lpb",
+            "C:\\Windows\\System32\\cmd.exe",
+            "/etc/passwd",
+            "sess-foo' or 1=1--.lpb",
+            "sess-a/b.lpb",
+            "sess-.lpb",
+            "random.lpb",
+        ] {
+            assert!(validate_object_key(bad).is_err(), "expected rejection for {bad}");
+        }
+    }
+
+    #[test]
+    fn oauth_html_escapes_script_injection() {
+        let html = oauth_callback_html(false, "Err", "<script>alert(1)</script>");
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     }
 }

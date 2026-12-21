@@ -170,21 +170,50 @@ impl Drop for Starting {
 /// `browser.window_placement` rect from a previous session so we should let
 /// Chromium restore the user's last window size, position, and maximized state.
 fn has_saved_window_placement(udd: &Path) -> bool {
+    saved_window_rect(udd).is_some()
+}
+
+fn saved_window_rect(udd: &Path) -> Option<(i64, i64)> {
     let prefs_path = udd.join("Default").join("Preferences");
-    let Ok(raw) = std::fs::read_to_string(&prefs_path) else {
-        return false;
-    };
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        return false;
-    };
-    let Some(wp) = val.pointer("/browser/window_placement").and_then(|v| v.as_object()) else {
-        return false;
-    };
+    let raw = std::fs::read_to_string(&prefs_path).ok()?;
+    let val = serde_json::from_str::<serde_json::Value>(&raw).ok()?;
+    let wp = val.pointer("/browser/window_placement").and_then(|v| v.as_object())?;
     let left = wp.get("left").and_then(|v| v.as_i64()).unwrap_or(0);
     let right = wp.get("right").and_then(|v| v.as_i64()).unwrap_or(0);
     let top = wp.get("top").and_then(|v| v.as_i64()).unwrap_or(0);
     let bottom = wp.get("bottom").and_then(|v| v.as_i64()).unwrap_or(0);
-    (right - left) >= 200 && (bottom - top) >= 150
+    let w = right - left;
+    let h = bottom - top;
+    if w >= 200 && h >= 150 {
+        Some((w, h))
+    } else {
+        None
+    }
+}
+
+/// Only restore Chromium's saved window rect if it fits inside the profile's
+/// claimed screen; otherwise a previously maximized window on a larger monitor
+/// would report `window.outerWidth > screen.width`.
+fn saved_window_fits_screen(
+    udd: &Path,
+    raw: &serde_json::Map<String, serde_json::Value>,
+    use_real_screen: bool,
+) -> bool {
+    let Some((w, h)) = saved_window_rect(udd) else {
+        return false;
+    };
+    if use_real_screen {
+        return true;
+    }
+    let Some(scr) = raw.get("screen").and_then(|v| v.as_object()) else {
+        return true;
+    };
+    let sw = scr.get("width").and_then(|v| v.as_i64()).unwrap_or(0);
+    let sh = scr.get("height").and_then(|v| v.as_i64()).unwrap_or(0);
+    if sw <= 0 || sh <= 0 {
+        return true;
+    }
+    w <= sw && h <= sh
 }
 
 /// Remove static window size dimensions from the runtime `fingerprint.json` payload
@@ -458,6 +487,7 @@ fn opens_a_shut_door(arg: &str) -> bool {
     let name = body.split('=').next().unwrap_or("").to_ascii_lowercase();
     name.starts_with("remote-debugging-")
         || name.starts_with("proxy-")
+        || name.starts_with("shardx-")
         || matches!(
             name.as_str(),
             "user-data-dir"
@@ -465,6 +495,19 @@ fn opens_a_shut_door(arg: &str) -> bool {
                 | "load-extension"
                 | "disable-extensions-except"
                 | "fingerprint-profile"
+                | "auto-open-devtools-for-tabs"
+                | "log-net-log"
+                | "net-log-capture-mode"
+                | "host-resolver-rules"
+                | "ignore-certificate-errors"
+                | "ignore-certificate-errors-spki-list"
+                | "disable-web-security"
+                | "disable-site-isolation-trials"
+                | "allow-running-insecure-content"
+                | "force-webrtc-ip-handling-policy"
+                | "remote-allow-origins"
+                | "js-flags"
+                | "custom-devtools-frontend"
         )
 }
 
@@ -1191,10 +1234,11 @@ async fn start_browser(bin: &Path, input: LaunchInput, opts: &LaunchOpts<'_>) ->
             crate::clamp_screen_to_real_display(&w, &mut raw);
         }
     }
-    // If this profile has already been opened before and Chromium recorded the user's
-    // previous window size/position in `Default/Preferences`, omit static `window.outer_*`
-    // from the transient `fingerprint.json` so Chromium restores the previous session's size.
-    if !opts.headless && has_saved_window_placement(&input.udd) {
+    // If this profile has already been opened before and Chromium recorded a saved
+    // window size/position that fits within the profile's claimed screen, omit static
+    // `window.outer_*` so Chromium restores the previous session's size without leaking
+    // `window.outerWidth > screen.width`.
+    if !opts.headless && saved_window_fits_screen(&input.udd, &raw, use_real_screen) {
         strip_window_size_for_restore(&mut raw);
     }
     let json = serde_json::to_string(&raw).context("serialize profile")?;
@@ -1456,7 +1500,11 @@ fn command_line(
                 }
                 eprintln!("[launcher] WebRTC auto -> TCP-only (no proxied UDP available)");
             } else {
-                eprintln!("[launcher] WebRTC auto -> through proxy UDP relay");
+                // Always enforce `disable_non_proxied_udp` whenever ANY proxy is bound:
+                // Chromium still routes WebRTC UDP through the SOCKS5/CONNECT-UDP relay,
+                // while strictly blocking direct host-interface UDP fallback / IP leaks.
+                args.push("--force-webrtc-ip-handling-policy=disable_non_proxied_udp".into());
+                eprintln!("[launcher] WebRTC auto -> through proxy UDP relay (non-proxied UDP blocked)");
             }
         }
     }
@@ -1505,7 +1553,6 @@ fn command_line(
 
     if input.cdp {
         args.push("--remote-debugging-port=0".into());
-        args.push("--remote-allow-origins=*".into());
         // Gates the Motion domain, which every automated click and keystroke goes
         // through. Free when unused: it is absent from Schema.getDomains and /json/protocol.
         args.push("--shardx-automation".into());
@@ -1579,29 +1626,30 @@ fn ensure_proxy_dns_prefs(udd: &Path) {
     }
 
     let local_state_path = udd.join("Local State");
-    if local_state_path.is_file() {
-        if let Ok(raw) = std::fs::read_to_string(&local_state_path) {
-            if let Ok(mut ls) = serde_json::from_str::<serde_json::Value>(&raw) {
-                let already = ls
-                    .get("dns_over_https")
-                    .and_then(|d| d.get("mode"))
-                    .and_then(|m| m.as_str())
-                    == Some("off");
-                if !already {
-                    if let Some(root) = ls.as_object_mut() {
-                        let doh = root
-                            .entry("dns_over_https")
-                            .or_insert_with(|| serde_json::json!({}));
-                        if !doh.is_object() {
-                            *doh = serde_json::json!({});
-                        }
-                        if let Some(doh_obj) = doh.as_object_mut() {
-                            doh_obj.insert("mode".into(), serde_json::json!("off"));
-                        }
-                        if let Ok(serialized) = serde_json::to_string(&ls) {
-                            let _ = std::fs::write(&local_state_path, serialized);
-                        }
-                    }
+    if std::fs::create_dir_all(udd).is_ok() {
+        let mut ls: serde_json::Value = std::fs::read_to_string(&local_state_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .filter(|v: &serde_json::Value| v.is_object())
+            .unwrap_or_else(|| serde_json::json!({}));
+        let already = ls
+            .get("dns_over_https")
+            .and_then(|d| d.get("mode"))
+            .and_then(|m| m.as_str())
+            == Some("off");
+        if !already {
+            if let Some(root) = ls.as_object_mut() {
+                let doh = root
+                    .entry("dns_over_https")
+                    .or_insert_with(|| serde_json::json!({}));
+                if !doh.is_object() {
+                    *doh = serde_json::json!({});
+                }
+                if let Some(doh_obj) = doh.as_object_mut() {
+                    doh_obj.insert("mode".into(), serde_json::json!("off"));
+                }
+                if let Ok(serialized) = serde_json::to_string(&ls) {
+                    let _ = std::fs::write(&local_state_path, serialized);
                 }
             }
         }
@@ -1812,13 +1860,34 @@ fn apply_auto_fields(
 
     if want_geo_auto {
         if let (Some(lat), Some(lng)) = (resolved_lat, resolved_lng) {
+            // Deterministic per-profile micro-jitter (~150-300m) + varied GPS accuracy
+            // so multiple accounts on the same city/proxy never report byte-identical
+            // centroid coordinates and static 50.0m accuracy.
+            let seed_basis = cfg
+                .get("canvas")
+                .and_then(|v| v.get("seed"))
+                .or_else(|| cfg.get("audio").and_then(|v| v.get("seed")))
+                .or_else(|| cfg.get("name"))
+                .map(|v| v.to_string())
+                .unwrap_or_default();
+            let mut h: u64 = 0xcbf29ce484222325;
+            for b in seed_basis.as_bytes() {
+                h ^= *b as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+            let lat_off = (((h & 0xffff) as f64 / 65535.0) - 0.5) * 0.005;
+            let lng_off = ((((h >> 16) & 0xffff) as f64 / 65535.0) - 0.5) * 0.005;
+            let acc = 22.0 + (((h >> 32) & 0xff) as f64 / 255.0) * 60.0;
+            let j_lat = ((lat + lat_off).clamp(-89.99, 89.99) * 100_000.0).round() / 100_000.0;
+            let j_lng = ((lng + lng_off).clamp(-179.99, 179.99) * 100_000.0).round() / 100_000.0;
+            let j_acc = (acc * 10.0).round() / 10.0;
             cfg.insert(
                 "geolocation".into(),
                 serde_json::json!({
                     "mode": "manual",
-                    "latitude": lat,
-                    "longitude": lng,
-                    "accuracy": 50.0,
+                    "latitude": j_lat,
+                    "longitude": j_lng,
+                    "accuracy": j_acc,
                 }),
             );
         } else {
@@ -2373,12 +2442,17 @@ mod tests {
         let ready = |tls: bool| Ready {
             fp_file: &fp,
             icon: None,
+            adblock_ext: None,
+            taskbar_title: None,
             raw: &raw,
             proxy_udp_ok: false,
             proxy_quic_ok: false,
             proxy_tls: tls,
             proxy_tls_args: if tls { &extra } else { &[] },
             proxy_public_ip: None,
+            proxy_override: None,
+            quiet_proxy_bg: false,
+            widevine_cached: false,
             use_real_screen: false,
             x11: false,
             ext_alone: false,
@@ -2562,7 +2636,6 @@ mod tests {
                 "--shardx-camera",
                 human_type.as_str(),
                 "--remote-debugging-port=0",
-                "--remote-allow-origins=*",
                 "--shardx-automation",
                 "--headless=new",
                 "--shardx-android-media",
@@ -2990,6 +3063,9 @@ mod tests {
             taskbar_title: None,
             raw: &raw,
             proxy_udp_ok: true,
+            proxy_quic_ok: true,
+            proxy_tls: false,
+            proxy_tls_args: &[],
             proxy_public_ip: Some("203.0.113.45"),
             proxy_override: Some("socks5://127.0.0.1:54321"),
             quiet_proxy_bg: true,
@@ -2997,9 +3073,14 @@ mod tests {
             use_real_screen: false,
             x11: false,
             ext_alone: true,
+            change_ip: false,
         };
         let args = command_line(&p, &ready, &UI, &settings());
         assert!(args.contains(&"--proxy-server=socks5://127.0.0.1:54321".to_string()), "{args:?}");
+        assert!(
+            args.contains(&"--force-webrtc-ip-handling-policy=disable_non_proxied_udp".to_string()),
+            "must enforce disable_non_proxied_udp even when proxy_udp_ok=true: {args:?}"
+        );
         assert!(
             !args.iter().any(|a| a.starts_with("--host-resolver-rules")),
             "must never pass --host-resolver-rules (triggers Chromium kBadFlags warning bar): {args:?}"

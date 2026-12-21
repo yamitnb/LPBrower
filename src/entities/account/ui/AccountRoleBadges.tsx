@@ -21,6 +21,7 @@ import {
   RocketIcon,
   SyncedIcon,
 } from "../../../shared/icons";
+import { useT } from "../../../shared/i18n";
 import type { AccountRuleKey, AccountRules, PlanTier } from "../model/types";
 import {
   PLAN_META,
@@ -30,6 +31,7 @@ import {
   getAccountRoleClass,
   getDurationTier,
   getPlanMeta,
+  planLabel,
   resolveAccountRules,
   type DurationTierKey,
 } from "../lib/roles";
@@ -89,11 +91,12 @@ function DurationTierIcon({ tier, className = "size-[12px]" }: { tier: DurationT
   }
 }
 
-export function AccountAdminPill({ label = "Admin" }: { label?: string }) {
+export function AccountAdminPill({ label }: { label?: string }) {
+  const t = useT();
   return (
     <span className="acct-admin-pill">
       <CrownIcon className="size-[11px]" />
-      <span className="acct-name-admin-text">{label}</span>
+      <span className="acct-name-admin-text">{label ?? t("accountRoles.adminLabel")}</span>
     </span>
   );
 }
@@ -107,12 +110,14 @@ export function AccountPlanBadge({
   expiresAt?: number | null;
   compact?: boolean;
 }) {
+  const t = useT();
   const m = getPlanMeta(planTier, expiresAt);
+  const fullLabel = planLabel(m);
   return (
-    <Tooltip content={`Gói bản quyền: ${m.label}`}>
+    <Tooltip content={t("accountRoles.planTooltip", { plan: fullLabel })}>
       <span className={cn("acct-pill", compact && "acct-pill-xs", `acct-tone-${m.tone}`)}>
         <PlanTierIcon tier={m.id} className={compact ? "size-[11px]" : "size-[12px]"} />
-        <span>{compact ? m.short : m.label}</span>
+        <span>{compact ? m.short : fullLabel}</span>
       </span>
     </Tooltip>
   );
@@ -127,6 +132,7 @@ export function AccountDurationBadge({
   expiresAt?: number | null;
   nowSecs?: number;
 }) {
+  useT();
   const d = getDurationTier({ active, expires_at: expiresAt }, nowSecs);
   return (
     <span className={cn("acct-pill", `acct-tone-${d.tone}`)}>
@@ -157,6 +163,7 @@ export function AccountStyledName({
   showPowerTag?: boolean;
   className?: string;
 }) {
+  const t = useT();
   const now = nowSecs ?? Math.floor(Date.now() / 1000);
   const roleCls = getAccountRoleClass(
     { admin, active, plan_tier: planTier, expires_at: expiresAt, rules },
@@ -170,13 +177,13 @@ export function AccountStyledName({
   if (showPowerTag && !admin && isActive) {
     if (enabledCount === RULE_DEFS.length) {
       powerTag = (
-        <Tooltip content="Bật đủ 6/6 quyền hạn (Rules)">
+        <Tooltip content={t("accountRoles.allRulesOn", { n: RULE_DEFS.length })}>
           <span className="acct-power-tag is-full">6/6</span>
         </Tooltip>
       );
     } else if (resolved.automation && resolved.api_access) {
       powerTag = (
-        <Tooltip content={`Có quyền Tự động hóa & Local API (${enabledCount}/6)`}>
+        <Tooltip content={t("accountRoles.autoApiRules", { n: enabledCount, total: RULE_DEFS.length })}>
           <span className="acct-power-tag">{enabledCount}/6</span>
         </Tooltip>
       );
@@ -207,20 +214,24 @@ export function AccountRulePills({
   expiresAt?: number | null;
   showOff?: boolean;
 }) {
+  const t = useT();
   const resolved = resolveAccountRules(rules, planTier, expiresAt);
   const items = RULE_DEFS.filter((d) => showOff || resolved[d.key]);
   if (items.length === 0) {
-    return <span className="text-help text-text-soft-400">Chưa bật quyền nào</span>;
+    return <span className="text-help text-text-soft-400">{t("accountRoles.noRulesEnabled")}</span>;
   }
   return (
     <div className="flex flex-wrap items-center gap-1">
       {items.map((d) => {
         const on = resolved[d.key];
         return (
-          <Tooltip key={d.key} content={`${d.label} (${on ? "Đang bật" : "Đã tắt"}) — ${d.desc}`}>
+          <Tooltip
+            key={d.key}
+            content={`${t(d.labelKey)} (${on ? t("accountRoles.stateOn") : t("accountRoles.stateOff")}) — ${t(d.descKey)}`}
+          >
             <span className={cn("acct-rule-pill", on ? `acct-tone-${d.tone}` : "is-off")}>
               <RuleKeyIcon ruleKey={d.key} className="size-[11px]" />
-              <span>{d.short}</span>
+              <span>{t(d.shortKey)}</span>
             </span>
           </Tooltip>
         );
@@ -236,6 +247,7 @@ export function AccountPlanPicker({
   value: PlanTier;
   onChange: (tier: PlanTier) => void;
 }) {
+  useT();
   return (
     <div className="grid grid-cols-3 gap-1.5">
       {PLAN_ORDER.map((pid) => {
@@ -254,7 +266,7 @@ export function AccountPlanPicker({
             leftIcon={<PlanTierIcon tier={pid} className="size-[13px]" />}
             onClick={() => onChange(pid)}
           >
-            {m.label}
+            {planLabel(m)}
           </Button>
         );
       })}
@@ -269,12 +281,13 @@ export function AccountRuleToggles({
   value: AccountRules;
   onChange: (next: AccountRules) => void;
 }) {
+  const t = useT();
   return (
     <div className="grid grid-cols-2 gap-1.5">
       {RULE_DEFS.map((d) => {
         const on = value[d.key];
         return (
-          <Tooltip key={d.key} content={d.desc}>
+          <Tooltip key={d.key} content={t(d.descKey)}>
             <Button
               variant="neutral"
               mode="stroke"
@@ -286,12 +299,12 @@ export function AccountRuleToggles({
               leftIcon={<RuleKeyIcon ruleKey={d.key} className="size-[13px]" />}
               rightIcon={
                 <span className="text-micro font-semibold">
-                  {on ? "Bật" : "Tắt"}
+                  {on ? t("accountRoles.shortOn") : t("accountRoles.shortOff")}
                 </span>
               }
               onClick={() => onChange({ ...value, [d.key]: !on })}
             >
-              {d.short}
+              {t(d.shortKey)}
             </Button>
           </Tooltip>
         );

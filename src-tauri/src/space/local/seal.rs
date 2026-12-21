@@ -66,6 +66,9 @@ fn kek(password: &str, kdf: &Kdf) -> Result<Zeroizing<[u8; 32]>> {
     if kdf.alg != "argon2id" {
         bail!("unknown key derivation {}", kdf.alg);
     }
+    if !(8..=524_288).contains(&kdf.m_kib) || !(1..=10).contains(&kdf.t) || !(1..=8).contains(&kdf.p) {
+        bail!("invalid argon2id parameters");
+    }
     let salt = B64.decode(&kdf.salt).context("salt")?;
     let params = argon2::Params::new(kdf.m_kib, kdf.t, kdf.p, Some(32)).map_err(|e| anyhow!("{e}"))?;
     let mut out = Zeroizing::new([0u8; 32]);

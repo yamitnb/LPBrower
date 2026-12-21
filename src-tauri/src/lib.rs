@@ -408,29 +408,18 @@ pub fn init_x11_threads() {
     }
 }
 
-/// Clamp profile.screen to the real display when it's smaller than the FP claim.
-/// A profile keeps the screen it declares while the real display can hold it.
-pub fn clamp_screen_to_real_display(
-    window: &tauri::WebviewWindow,
+/// Clamp profile.screen to `(real_w, real_h, scale)` when the host display is smaller
+/// than a desktop FP claim. Phones and tablets always keep their declared mobile screen (#131).
+pub(crate) fn clamp_screen_to(
     payload: &mut serde_json::Map<String, Value>,
+    real_w: i64,
+    real_h: i64,
+    scale: f64,
 ) {
-    let Some(monitor) = display_of(window) else {
-        eprintln!("[launcher] display: no monitor info — screen clamp skipped");
-        return;
-    };
-    let scale = monitor.scale_factor();
-    if scale <= 0.0 {
-        eprintln!("[launcher] display: bad scale_factor {scale} — screen clamp skipped");
+    if space::profile::claims_mobile(payload) {
         return;
     }
-    let phys = monitor.size();
-    let real_w = (phys.width as f64 / scale).round() as i64;
-    let real_h = (phys.height as f64 / scale).round() as i64;
-    eprintln!(
-        "[launcher] display: name={:?} physical={}x{} scale={} -> logical={}x{}",
-        monitor.name(), phys.width, phys.height, scale, real_w, real_h
-    );
-    if real_w <= 0 || real_h <= 0 {
+    if real_w <= 0 || real_h <= 0 || scale <= 0.0 {
         return;
     }
 
@@ -447,13 +436,6 @@ pub fn clamp_screen_to_real_display(
     // A screen the profile declares is kept whenever the real display can hold
     // it; the clamp exists for the other case, where a window simply cannot be
     // bigger than the monitor it opens on.
-    //
-    // This used to be the macOS rule only, and Windows/Linux overwrote the
-    // declared screen with the host display on every start. That handed every
-    // profile on one machine the SAME high-entropy pair — on a 5120x1440
-    // monitor, all of them said 5120x1440 — which is the opposite of what a
-    // per-profile screen is for, and it ignored what the profile's own API
-    // caller had asked for.
     if real_w >= fp_w && real_h >= fp_h {
         eprintln!(
             "[launcher] display: real {real_w}x{real_h} >= fp {fp_w}x{fp_h} — keeping FP screen"
@@ -492,6 +474,34 @@ pub fn clamp_screen_to_real_display(
         "[launcher] display: CLAMPED screen to real {real_w}x{real_h} \
          (avail {avail_w}x{avail_h}, dpr {scale}) — FP claimed {fp_w}x{fp_h}"
     );
+}
+
+/// Clamp profile.screen to the real display when it's smaller than the FP claim.
+/// A profile keeps the screen it declares while the real display can hold it.
+pub fn clamp_screen_to_real_display(
+    window: &tauri::WebviewWindow,
+    payload: &mut serde_json::Map<String, Value>,
+) {
+    if space::profile::claims_mobile(payload) {
+        return;
+    }
+    let Some(monitor) = display_of(window) else {
+        eprintln!("[launcher] display: no monitor info — screen clamp skipped");
+        return;
+    };
+    let scale = monitor.scale_factor();
+    if scale <= 0.0 {
+        eprintln!("[launcher] display: bad scale_factor {scale} — screen clamp skipped");
+        return;
+    }
+    let phys = monitor.size();
+    let real_w = (phys.width as f64 / scale).round() as i64;
+    let real_h = (phys.height as f64 / scale).round() as i64;
+    eprintln!(
+        "[launcher] display: name={:?} physical={}x{} scale={} -> logical={}x{}",
+        monitor.name(), phys.width, phys.height, scale, real_w, real_h
+    );
+    clamp_screen_to(payload, real_w, real_h, scale);
 }
 
 /// `epoch` is the space's edition the interface read under: a save asked in
@@ -1132,7 +1142,7 @@ async fn automation_fleet_window(app: tauri::AppHandle) {
         return;
     }
     let built = WebviewWindowBuilder::new(&app, "fleet", WebviewUrl::App("index.html#/?fleet=1".into()))
-        .title("LPBrower Fleet")
+        .title("LPBrowser Fleet")
         .inner_size(460.0, 420.0)
         .min_inner_size(360.0, 240.0)
         .always_on_top(true)
@@ -1698,8 +1708,87 @@ pub fn ensure_default_noise(cfg: &mut serde_json::Map<String, Value>) {
 #[derive(serde::Serialize)]
 pub struct PresetEnrichPicks {
     pub hardware_concurrency: u32,
-    pub device_memory: u32,
+    pub device_memory: f64,
     pub platform_version: Option<String>,
+}
+
+/// Draw hardware + platform_version picks for a fingerprint template (#131):
+/// phones keep the template's own hardware & Android release; desktop draws from tables.
+pub(crate) fn picks_for_template(
+    preset_id: &str,
+    entry_payload: &Value,
+) -> Result<PresetEnrichPicks, String> {
+    if entry_payload
+        .as_object()
+        .is_some_and(space::profile::claims_mobile)
+    {
+        let nav = entry_payload
+            .get("navigator")
+            .and_then(|v| v.as_object())
+            .ok_or("internal: mobile template missing navigator")?;
+        let cores = nav
+            .get("hardware_concurrency")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(8) as u32;
+        let mem = nav
+            .get("device_memory")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(4.0);
+        let pv = entry_payload
+            .pointer("/client_hints/platform_version")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        return Ok(PresetEnrichPicks {
+            hardware_concurrency: cores,
+            device_memory: mem,
+            platform_version: pv,
+        });
+    }
+
+    let platform = entry_payload
+        .get("navigator")
+        .and_then(|n| n.get("platform"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("macOS")
+        .to_string();
+    let mut payload = serde_json::Map::new();
+    payload.insert(
+        "_meta".into(),
+        serde_json::json!({ "gpu_preset_id": preset_id }),
+    );
+    payload.insert(
+        "navigator".into(),
+        serde_json::json!({ "platform": platform }),
+    );
+    // The claimed Apple chip bounds the macOS it can report.
+    if let Some(webgl) = entry_payload.get("webgl") {
+        payload.insert("webgl".into(), webgl.clone());
+    }
+    // Mirror enrich_new_config order: platform_version first, then hardware.
+    randomize_platform_version(&mut payload);
+    randomize_hardware(&mut payload);
+    let nav = payload
+        .get("navigator")
+        .and_then(|v| v.as_object())
+        .ok_or("internal: navigator missing after randomize")?;
+    let cores = nav
+        .get("hardware_concurrency")
+        .and_then(|v| v.as_u64())
+        .ok_or("internal: hardware_concurrency missing")? as u32;
+    let mem = nav
+        .get("device_memory")
+        .and_then(|v| v.as_f64())
+        .ok_or("internal: device_memory missing")?;
+    let pv = nav
+        .get("platform_version")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    Ok(PresetEnrichPicks {
+        hardware_concurrency: cores,
+        device_memory: mem,
+        platform_version: pv,
+    })
 }
 
 /// Editor preview: draw a fresh hw + platform_version triple from the same tables save uses.
@@ -1709,50 +1798,7 @@ async fn enrich_picks_for_preset(preset_id: String) -> Result<PresetEnrichPicks,
         let entry = fingerprints::get(&preset_id)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("unknown fingerprint id: {preset_id}"))?;
-        let platform = entry
-            .payload
-            .get("navigator")
-            .and_then(|n| n.get("platform"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("macOS")
-            .to_string();
-        let mut payload = serde_json::Map::new();
-        payload.insert(
-            "_meta".into(),
-            serde_json::json!({ "gpu_preset_id": preset_id }),
-        );
-        payload.insert(
-            "navigator".into(),
-            serde_json::json!({ "platform": platform }),
-        );
-        // The claimed Apple chip bounds the macOS it can report.
-        if let Some(webgl) = entry.payload.get("webgl") {
-            payload.insert("webgl".into(), webgl.clone());
-        }
-        // Mirror enrich_new_config order: platform_version first, then hardware.
-        randomize_platform_version(&mut payload);
-        randomize_hardware(&mut payload);
-        let nav = payload
-            .get("navigator")
-            .and_then(|v| v.as_object())
-            .ok_or("internal: navigator missing after randomize")?;
-        let cores = nav
-            .get("hardware_concurrency")
-            .and_then(|v| v.as_u64())
-            .ok_or("internal: hardware_concurrency missing")? as u32;
-        let mem = nav
-            .get("device_memory")
-            .and_then(|v| v.as_u64())
-            .ok_or("internal: device_memory missing")? as u32;
-        let pv = nav
-            .get("platform_version")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string());
-        Ok(PresetEnrichPicks {
-            hardware_concurrency: cores,
-            device_memory: mem,
-            platform_version: pv,
-        })
+        picks_for_template(&preset_id, &entry.payload)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2007,7 +2053,7 @@ fn open_sync_panel(app: &tauri::AppHandle, group: &str) {
     }
     let url = format!("index.html#/?syncPanel={group}");
     let built = WebviewWindowBuilder::new(app, "sync-panel", WebviewUrl::App(url.into()))
-        .title("LPBrower Sync")
+        .title("LPBrowser Sync")
         .inner_size(360.0, 168.0)
         .resizable(true)
         .min_inner_size(280.0, 120.0)
@@ -2246,7 +2292,7 @@ fn open_helper_panel(app: &tauri::AppHandle, profile: &str) {
     }
     let url = format!("index.html#/?helperPanel={profile}");
     if let Err(e) = WebviewWindowBuilder::new(app, "helper-panel", WebviewUrl::App(url.into()))
-        .title("LPBrower Helper")
+        .title("LPBrowser Helper")
         .inner_size(300.0, 150.0)
         .resizable(false)
         .always_on_top(true)
@@ -2315,12 +2361,18 @@ pub fn is_profile_running(profile_id: &str) -> bool {
 
 #[tauri::command]
 async fn cookies_export(profile_id: String) -> Result<Vec<space::cookies::Cookie>, String> {
+    if !account::can_export_cookies() {
+        return Err("account_rule_export_cookies_denied".into());
+    }
     space::cookies::export_profile(&profile_id).await.map_err(|e| e.to_string())
 }
 
 /// Export cookies to a user-picked path; returns count written.
 #[tauri::command]
 async fn cookies_export_to_file(profile_id: String, path: String) -> Result<usize, String> {
+    if !account::can_export_cookies() {
+        return Err("account_rule_export_cookies_denied".into());
+    }
     let cookies = space::cookies::export_profile(&profile_id).await.map_err(|e| e.to_string())?;
     let json = serde_json::to_string_pretty(&cookies).map_err(|e| e.to_string())?;
     std::fs::write(&path, json).map_err(|e| e.to_string())?;
@@ -3314,7 +3366,7 @@ mod win_taskbar_icon {
             ) == 0
                 && hkey != 0
             {
-                for (name, val) in [("DisplayName", "LPBrower Launcher"), ("IconUri", ico_str.as_str())] {
+                for (name, val) in [("DisplayName", "LPBrowser Launcher"), ("IconUri", ico_str.as_str())] {
                     let wn = wide_z(name);
                     let wv = wide_z(val);
                     let _ = RegSetValueExW(
@@ -3381,7 +3433,7 @@ mod win_taskbar_icon {
                 };
                 set_wstr(5, AUMID);                   // PKEY_AppUserModel_ID
                 set_wstr(3, &relaunch_icon);          // PKEY_AppUserModel_RelaunchIconResource
-                set_wstr(4, "LPBrower Launcher");     // PKEY_AppUserModel_RelaunchDisplayNameResource
+                set_wstr(4, "LPBrowser Launcher");     // PKEY_AppUserModel_RelaunchDisplayNameResource
                 set_wstr(2, &relaunch_cmd);           // PKEY_AppUserModel_RelaunchCommand
                 let _ = ((*(*store).vtbl).commit)(store);
                 let _ = ((*(*store).vtbl).release)(store);
@@ -4133,10 +4185,17 @@ pub fn run() {
             #[cfg(feature = "automation")]
             schedule::start();
 
-            // API task on the shared tokio runtime.
+            // API task on the shared tokio runtime. If signed out at boot, start
+            // with an empty secret (fails closed) until account::login activates
+            // the signed-in workspace's API secret.
             match settings::ensure_secret() {
                 Ok(s) if s.api_enabled => {
-                    let (secret, port) = (s.api_secret.clone(), s.api_port);
+                    let secret = if account::is_signed_in() {
+                        s.api_secret.clone()
+                    } else {
+                        String::new()
+                    };
+                    let port = s.api_port;
                     tauri::async_runtime::spawn(async move {
                         api::serve(secret, port).await;
                     });

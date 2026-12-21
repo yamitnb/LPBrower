@@ -1,4 +1,4 @@
-import { cn } from "@proxyshard/shardx-ui-kit";
+import { Tooltip, cn } from "@proxyshard/shardx-ui-kit";
 
 /** Default high-contrast LPBrowser Royal Blue used when a profile has no custom accent color. */
 export const DEFAULT_TASKBAR_BADGE_BG = "#1D4ED8";
@@ -75,9 +75,8 @@ export function TaskbarTitleBadge({
   className?: string;
 }) {
   const style = resolveTaskbarBadgeColors(color);
-  return (
+  const badge = (
     <span
-      title={title}
       style={style}
       className={cn(
         "inline-flex shrink-0 items-center justify-center truncate rounded-md font-bold tracking-[0.02em] shadow-xs ring-1 ring-inset ring-black/15",
@@ -90,4 +89,5 @@ export function TaskbarTitleBadge({
       {value}
     </span>
   );
+  return title ? <Tooltip content={title}>{badge}</Tooltip> : badge;
 }

@@ -1,5 +1,5 @@
 /* Hallmark - pre-emit critique: P5 H5 E5 S5 R5 V5 */
-import { Button, CopyButton, cn } from "@proxyshard/shardx-ui-kit";
+import { Button, CopyButton, Tooltip, cn } from "@proxyshard/shardx-ui-kit";
 import {
   AndroidOsIcon, AppleOsIcon, CheckCircleIcon, FolderIcon, GlobeIcon,
   LinuxOsIcon, RegenerateIcon, RouteIcon, ShardLogo, WindowsOsIcon,
@@ -20,7 +20,12 @@ const OS_META: Record<string, { label: string; icon: typeof WindowsOsIcon }> = {
   Android: { label: "Android", icon: AndroidOsIcon },
 };
 
-function parseProxySummary(draft: ProfileFormDraft, savedProxy?: { kind: string; host: string; port: number; country?: string }) {
+function parseProxySummary(
+  draft: ProfileFormDraft,
+  directMode: string,
+  directEndpoint: string,
+  savedProxy?: { kind: string; host: string; port: number; country?: string },
+) {
   if (savedProxy) {
     return {
       mode: savedProxy.kind.toUpperCase(),
@@ -30,12 +35,12 @@ function parseProxySummary(draft: ProfileFormDraft, savedProxy?: { kind: string;
     };
   }
   const line = draft.newProxyLine.trim();
-  if (!line) return { mode: "Trực tiếp", endpoint: "IP máy thật", country: "", direct: true };
+  if (!line) return { mode: directMode, endpoint: directEndpoint, country: "", direct: true };
   const isSocks = line.startsWith("socks5://");
   const clean = line.replace(/^(socks5|https?):\/\//, "");
   const hostPort = clean.includes("@") ? clean.split("@")[1] : clean;
   const [h = "", p = ""] = hostPort.split(":");
-  if (!h) return { mode: "Trực tiếp", endpoint: "IP máy thật", country: "", direct: true };
+  if (!h) return { mode: directMode, endpoint: directEndpoint, country: "", direct: true };
   return {
     mode: isSocks ? "SOCKS5" : "HTTP",
     endpoint: p ? `${h}:${p}` : h,
@@ -68,22 +73,34 @@ export function ProfileBlueprintCard({
   const OsIcon = osInfo.icon;
 
   const savedProxy = f.proxy_id ? proxies.find((p) => p.id === f.proxy_id) : undefined;
-  const proxySummary = parseProxySummary(draft, savedProxy);
+  const proxySummary = parseProxySummary(
+    draft,
+    t("profileForm.proxyDirectBadge"),
+    t("profileForm.proxyDirectHint"),
+    savedProxy,
+  );
 
-  const rawName = f.name.trim() || "Chưa đặt tên";
+  const rawName = f.name.trim() || t("profileForm.untitledProfile");
 
-  const gpuTitle = currentFp?.label || currentFp?.gpu || (f.gpu_preset_id ? f.gpu_preset_id.replace(/^([a-z0-9]+-)+/, "") : "GPU tự động");
-  const cpuRam = `${f.hardware_concurrency || 8} nhân / ${f.device_memory || 8} GB`;
+  const gpuTitle = currentFp?.label || currentFp?.gpu || (f.gpu_preset_id ? f.gpu_preset_id.replace(/^([a-z0-9]+-)+/, "") : t("profileForm.autoGpu"));
+  const cpuRam = t("profileForm.cpuRamValue", {
+    cores: f.hardware_concurrency || 8,
+    ram: f.device_memory || 8,
+  });
   const screenText = f.screen_w && f.screen_h
     ? `${f.screen_w} × ${f.screen_h}${f.refresh_rate ? ` (${f.refresh_rate}Hz)` : ""}`
-    : "Theo thiết bị";
-  const tzLang = `${f.timezone === AUTO_TZ || !f.timezone ? "Tự động" : f.timezone} / ${f.language === AUTO_LANG || !f.language ? "Tự động" : f.language}`;
-  const webrtcLabel = f.webrtc === "block" ? "Chặn (Block)" : f.webrtc === "tcp_only" ? "Chỉ TCP" : "Tự động";
+    : t("profileForm.byDevice");
+  const tzLang = `${f.timezone === AUTO_TZ || !f.timezone ? t("profileForm.autoValue") : f.timezone} / ${f.language === AUTO_LANG || !f.language ? t("profileForm.autoValue") : f.language}`;
+  const webrtcLabel = f.webrtc === "block"
+    ? t("profileForm.webrtcBlock")
+    : f.webrtc === "tcp_only"
+      ? t("profileForm.webrtcTcpOnly")
+      : t("profileForm.webrtcAuto");
   const extCount = f.extensions?.length ?? 0;
 
   return (
     <aside
-      aria-label="Tóm tắt cấu hình hồ sơ"
+      aria-label={t("profileForm.summaryAria")}
       className="flex flex-col rounded-panel border border-stroke-soft-200 bg-bg-weak-50/70 overflow-hidden"
     >
       {/* Top Accent Bar matching profile color */}
@@ -97,7 +114,7 @@ export function ProfileBlueprintCard({
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-text-soft-400">
             <span className="brand-mark inline-flex text-primary-base"><ShardLogo size={18} /></span>
-            Tóm tắt hồ sơ
+            {t("profileForm.summaryTitle")}
           </span>
           <span className="inline-flex items-center gap-1 rounded-full bg-bg-weak-50 px-2 py-0.5 text-[11px] font-medium text-text-sub-600 ring-1 ring-inset ring-stroke-soft-200">
             <OsIcon className="size-3 text-text-sub-600" />
@@ -107,21 +124,20 @@ export function ProfileBlueprintCard({
 
         {/* Clean Profile Name Preview */}
         <div className="flex flex-col gap-1 min-w-0">
-          <div
-            className="text-[15px] font-semibold tracking-tight text-text-strong-950 truncate"
-            title={rawName}
-          >
-            {rawName}
-          </div>
+          <Tooltip content={rawName} whenTruncated>
+            <div className="text-[15px] font-semibold tracking-tight text-text-strong-950 truncate">
+              {rawName}
+            </div>
+          </Tooltip>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-text-soft-400">
             <span className="inline-flex items-center gap-1">
               <FolderIcon className="size-3" />
-              {draft.folder || "Không có thư mục"}
+              {draft.folder || t("peek.noFolder")}
             </span>
             <span aria-hidden="true">/</span>
             <span className="inline-flex items-center gap-1 text-success-text font-medium">
               <CheckCircleIcon className="size-3 text-success-base" />
-              Sẵn sàng
+              {t("profileForm.readyStatus")}
             </span>
             {f.taskbar_title?.trim() && (
               <>
@@ -129,7 +145,7 @@ export function ProfileBlueprintCard({
                 <TaskbarTitleBadge
                   value={f.taskbar_title.trim()}
                   color={f.color}
-                  title={`Nhãn Taskbar: ${f.taskbar_title.trim()}`}
+                  title={`${t("peek.taskbarTitle")}: ${f.taskbar_title.trim()}`}
                   size="sm"
                 />
               </>
@@ -154,9 +170,11 @@ export function ProfileBlueprintCard({
             ) : (
               <RouteIcon className="size-[18px] shrink-0 text-primary-base" />
             )}
-            <span className="font-mono text-[11px] truncate" title={proxySummary.endpoint}>
-              {proxySummary.endpoint}
-            </span>
+            <Tooltip content={proxySummary.endpoint} whenTruncated>
+              <span className="font-mono text-[11px] truncate">
+                {proxySummary.endpoint}
+              </span>
+            </Tooltip>
           </div>
           <span
             className={cn(
@@ -173,13 +191,16 @@ export function ProfileBlueprintCard({
 
       {/* Hardware & Fingerprint Telemetry Rows */}
       <div className="flex flex-col divide-y divide-stroke-soft-200/70 px-3.5 py-1 text-xs">
-        <SpecRow label={t("peek.taskbarTitle")} value={f.taskbar_title?.trim() || "Mặc định (Trống)"} title={f.taskbar_title?.trim() || undefined} />
+        <SpecRow label={t("peek.taskbarTitle")} value={f.taskbar_title?.trim() || t("profileForm.defaultEmpty")} title={f.taskbar_title?.trim() || undefined} />
         <SpecRow label="GPU" value={gpuTitle} title={gpuTitle} />
-        <SpecRow label="CPU / RAM" value={cpuRam} mono />
-        <SpecRow label={t("peek.screen")} value={screenText} mono />
-        <SpecRow label="Múi giờ / Ngôn ngữ" value={tzLang} title={tzLang} />
+        <SpecRow label={t("profileForm.cpuRamLabel")} value={cpuRam} mono />
+        <SpecRow label={t("inlineEditor.resolutionLabel")} value={screenText} mono />
+        <SpecRow label={t("profileForm.tzLangLabel")} value={tzLang} title={tzLang} />
         <SpecRow label="WebRTC" value={webrtcLabel} />
-        <SpecRow label={t("sidebar.navExtensions")} value={extCount > 0 ? `${extCount} tiện ích` : "Mặc định"} />
+        <SpecRow
+          label={t("sidebar.navExtensions")}
+          value={extCount > 0 ? t("profileForm.extCountValue", { n: extCount }) : t("profileForm.defaultValue")}
+        />
       </div>
 
       {/* User-Agent Block */}
@@ -191,37 +212,39 @@ export function ProfileBlueprintCard({
             </span>
             <CopyButton
               size="3xsmall"
-              label="Sao chép User-Agent"
+              label={t("profileForm.copyUserAgent")}
               onCopy={() => void clip.write(f.user_agent)}
             />
           </div>
           <div className="rounded-control bg-bg-white-0 border border-stroke-soft-200 px-2.5 py-1.5">
-            <p
-              data-selectable
-              title={f.user_agent}
-              className="m-0 font-mono text-[10.5px] leading-[1.45] text-text-sub-600 line-clamp-2 break-all"
-            >
-              {f.user_agent}
-            </p>
+            <Tooltip content={f.user_agent}>
+              <p
+                data-selectable
+                className="m-0 font-mono text-[10.5px] leading-[1.45] text-text-sub-600 line-clamp-2 break-all"
+              >
+                {f.user_agent}
+              </p>
+            </Tooltip>
           </div>
         </div>
       )}
 
       {/* Randomize Action Footer (Locked to current OS) */}
       <div className="p-3 pt-0 mt-auto">
-        <Button
-          type="button"
-          variant="neutral"
-          mode="stroke"
-          size="xsmall"
-          className="w-full justify-center font-medium bg-bg-white-0"
-          disabled={saving || readOnly}
-          leftIcon={<RegenerateIcon className="size-3.5" />}
-          onClick={() => void randomizeFingerprint()}
-          title={`Ngẫu nhiên lại thông số phần cứng & vân tay (giữ nguyên ${osInfo.label})`}
-        >
-          {t("profileForm.randomizeSpecs") || "Ngẫu nhiên thông số"}
-        </Button>
+        <Tooltip content={t("profileForm.randomizeKeepOsTooltip", { os: osInfo.label })}>
+          <Button
+            type="button"
+            variant="neutral"
+            mode="stroke"
+            size="xsmall"
+            className="w-full justify-center font-medium bg-bg-white-0"
+            disabled={saving || readOnly}
+            leftIcon={<RegenerateIcon className="size-3.5" />}
+            onClick={() => void randomizeFingerprint()}
+          >
+            {t("profileForm.randomizeSpecs")}
+          </Button>
+        </Tooltip>
       </div>
     </aside>
   );
@@ -241,15 +264,16 @@ function SpecRow({
   return (
     <div className="flex items-center justify-between gap-3 py-2 min-w-0">
       <span className="text-[11px] text-text-soft-400 shrink-0">{label}</span>
-      <span
-        title={title ?? value}
-        className={cn(
-          "text-[11.5px] font-medium text-text-strong-950 truncate text-right",
-          mono && "font-mono tabular-nums",
-        )}
-      >
-        {value}
-      </span>
+      <Tooltip content={title ?? value} whenTruncated>
+        <span
+          className={cn(
+            "text-[11.5px] font-medium text-text-strong-950 truncate text-right",
+            mono && "font-mono tabular-nums",
+          )}
+        >
+          {value}
+        </span>
+      </Tooltip>
     </div>
   );
 }

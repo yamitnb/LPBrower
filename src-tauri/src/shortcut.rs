@@ -49,7 +49,7 @@ pub fn sanitize_shortcut_name(raw_name: &str, fallback_id: &str) -> String {
     let trimmed = cleaned.trim().trim_end_matches(|c: char| c == '.' || c == ' ').trim();
     let stem = if trimmed.is_empty() {
         let short = &fallback_id[..fallback_id.len().min(8)];
-        format!("LPBrower Profile {short}")
+        format!("LPBrowser Profile {short}")
     } else {
         // Limit stem to 120 chars so Desktop path stays well below MAX_PATH.
         trimmed.chars().take(120).collect::<String>()
@@ -378,7 +378,7 @@ fn create_platform_shortcut(
     let lnk_path = desktop.join(format!("{safe_name}.lnk"));
     let workdir = exe.parent().unwrap_or_else(|| Path::new(""));
     let args = format!("--launch-profile \"{profile_id}\"");
-    let desc = format!("Mở hồ sơ trình duyệt LPBrower: {profile_name}");
+    let desc = format!("Mở hồ sơ trình duyệt LPBrowser: {profile_name}");
 
     win_shell_link::write_lnk(&lnk_path, exe, &args, workdir, &ico_path, &desc)
         .context("Không thể lưu file shortcut (.lnk) trên Desktop")?;
@@ -478,7 +478,7 @@ fn create_platform_shortcut(
         crate::profile_icon::ensure_icon(cache_dir, taskbar_title, profile_name, color)?;
     let desktop_file = desktop.join(format!("{safe_name}.desktop"));
     let body = format!(
-        "[Desktop Entry]\nType=Application\nName={}\nComment=LPBrower Profile\nExec=\"{}\" --launch-profile \"{}\"\nIcon={}\nTerminal=false\nCategories=Network;WebBrowser;\n",
+        "[Desktop Entry]\nType=Application\nName={}\nComment=LPBrowser Profile\nExec=\"{}\" --launch-profile \"{}\"\nIcon={}\nTerminal=false\nCategories=Network;WebBrowser;\n",
         profile_name.replace('\n', " "),
         exe.display(),
         profile_id,
@@ -521,7 +521,7 @@ mod tests {
         );
         assert_eq!(sanitize_shortcut_name("Shop...", "id123456"), "Shop");
         assert_eq!(sanitize_shortcut_name("CON", "id123456"), "LPB_CON");
-        assert_eq!(sanitize_shortcut_name("   ", "abcdef123456"), "LPBrower Profile abcdef12");
+        assert_eq!(sanitize_shortcut_name("   ", "abcdef123456"), "LPBrowser Profile abcdef12");
     }
 
     #[test]
