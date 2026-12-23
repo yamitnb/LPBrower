@@ -166,7 +166,12 @@ export function PageHeader({ title, lead, count, help, after, filter, actions, w
             and app.css leaves its ring off. */}
         <h1 data-page-title data-tour={titleTour} tabIndex={-1} className="m-0 min-w-0 truncate text-page-title text-text-strong-950 focus-ring">{title}</h1>
         {countText !== null && (
-          <span data-count className="shrink-0 text-ui text-text-soft-400 tabular-nums">{countText}</span>
+          <span
+            data-count
+            className="inline-flex shrink-0 items-center rounded-full bg-bg-weak-50 px-2 py-0.5 text-micro font-semibold text-text-sub-600 ring-1 ring-inset ring-stroke-soft-200 tabular-nums"
+          >
+            {countText}
+          </span>
         )}
         {help && (
           <span className="shrink-0 self-center" onMouseDown={(e) => e.stopPropagation()}>

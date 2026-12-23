@@ -4047,5 +4047,11 @@
   "fleetMonitor.workerRunning": "运行中",
   "fleetMonitor.workerDone": "完成",
   "fleetMonitor.workerFailed": "失败",
-  "fleetMonitor.workerStopped": "已停止"
+  "fleetMonitor.workerStopped": "已停止",
+  "sidebar.switchToLight": "切换到浅色主题",
+  "sidebar.switchToDark": "切换到深色主题",
+  "settings.themeHelp": "选择后立即自动保存，并在你的设备间同步。",
+  "settings.themeLightDesc": "明亮清晰",
+  "settings.themeDarkDesc": "深色护眼",
+  "settings.themeSystemDesc": "跟随系统"
 }

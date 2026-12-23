@@ -28,7 +28,7 @@ import { useNav } from "../shared/model/navigation";
 import { useWhatsNew } from "../shared/model/whatsNew";
 import { useT } from "../shared/i18n";
 import type { Section } from "../shared/types";
-import { setThemeFromCommand, useThemeBridge } from "../shared/model/theme";
+import { persistThemeToSettings, readStoredTheme, setThemeFromCommand, useThemeBridge } from "../shared/model/theme";
 import { hydrateRemoteViews, reloadFolders, useProfile } from "../entities/profile";
 import { useAccount } from "../entities/account";
 import { settingsGet, useAdblock } from "../entities/settings";
@@ -305,7 +305,11 @@ function Shell() {
     if (workspaceKey) {
       void settingsGet().then((s) => {
         useAdblock.setState({ on: s.adblock_enabled === true });
-        if (s.theme === "light" || s.theme === "dark" || s.theme === "system") {
+        const localTheme = readStoredTheme();
+        if (localTheme) {
+          // Preserve this device's saved theme and heal stale settings.json (e.g. legacy "dark" default).
+          if (s.theme !== localTheme) persistThemeToSettings(localTheme);
+        } else if (s.theme === "light" || s.theme === "dark" || s.theme === "system") {
           setThemeFromCommand(s.theme);
         }
       }).catch(() => {});

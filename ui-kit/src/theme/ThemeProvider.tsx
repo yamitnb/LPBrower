@@ -35,12 +35,12 @@ function getSystemTheme(): ResolvedTheme {
 }
 
 function getInitialTheme(): Theme {
-  if (typeof window === 'undefined') return 'system'
-  // A blocked storage (a private window, a policy) throws: follow the system.
+  if (typeof window === 'undefined') return 'light'
+  // A blocked storage (a private window, a policy) throws: default to light.
   let stored: string | null = null
   try { stored = window.localStorage.getItem(STORAGE_KEY) } catch { /* blocked */ }
   if (stored === 'light' || stored === 'dark' || stored === 'system') return stored
-  return 'system'
+  return 'light'
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {

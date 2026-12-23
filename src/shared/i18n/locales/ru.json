@@ -4047,5 +4047,11 @@
   "fleetMonitor.workerRunning": "работает",
   "fleetMonitor.workerDone": "готово",
   "fleetMonitor.workerFailed": "ошибка",
-  "fleetMonitor.workerStopped": "остановлен"
+  "fleetMonitor.workerStopped": "остановлен",
+  "sidebar.switchToLight": "Светлая тема",
+  "sidebar.switchToDark": "Тёмная тема",
+  "settings.themeHelp": "Сохраняется автоматически сразу после выбора и синхронизируется между устройствами.",
+  "settings.themeLightDesc": "Светлый и чёткий",
+  "settings.themeDarkDesc": "Тёмный для работы ночью",
+  "settings.themeSystemDesc": "Как в системе"
 }

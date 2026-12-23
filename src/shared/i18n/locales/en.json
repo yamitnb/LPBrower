@@ -4047,5 +4047,11 @@
   "fleetMonitor.workerRunning": "running",
   "fleetMonitor.workerDone": "done",
   "fleetMonitor.workerFailed": "failed",
-  "fleetMonitor.workerStopped": "stopped"
+  "fleetMonitor.workerStopped": "stopped",
+  "sidebar.switchToLight": "Switch to light theme",
+  "sidebar.switchToDark": "Switch to dark theme",
+  "settings.themeHelp": "Saved automatically as soon as you choose and synced across your devices.",
+  "settings.themeLightDesc": "Crisp light surfaces",
+  "settings.themeDarkDesc": "Deep slate for low light",
+  "settings.themeSystemDesc": "Matches system setting"
 }

@@ -12,7 +12,7 @@ import { usePalette } from "../../shared/model/palette";
 import { useShortcutSheet } from "../../shared/model/shortcutSheet";
 import { useWhatsNew } from "../../shared/model/whatsNew";
 import type { Theme } from "@proxyshard/shardx-ui-kit";
-import { setThemeFromCommand } from "../../shared/model/theme";
+import { applyAndPersistTheme } from "../../shared/model/theme";
 import { dropPref } from "../../pages/settings/useSettingsDraft";
 import { focusPageFilter, hasPageFilter } from "../../shared/lib/pageFilter";
 import { cycleRegion } from "../../shared/lib/regions";
@@ -33,7 +33,7 @@ import { syncNow } from "../sync-setup/model/actions";
 
 // A theme picked here is stored at once and shows at once; a theme still
 // waiting unsaved in Settings gives way to it.
-const chooseTheme = (theme: Theme) => { setThemeFromCommand(theme); dropPref("theme"); };
+const chooseTheme = (theme: Theme) => { applyAndPersistTheme(theme); dropPref("theme"); };
 
 // A page asked for from the keys or the palette gets the keyboard (A11Y-04).
 // Go to Automation, pressed on its own page, leaves the open project for the

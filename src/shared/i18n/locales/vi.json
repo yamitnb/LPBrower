@@ -4047,5 +4047,11 @@
   "fleetMonitor.workerRunning": "đang chạy",
   "fleetMonitor.workerDone": "xong",
   "fleetMonitor.workerFailed": "lỗi",
-  "fleetMonitor.workerStopped": "đã dừng"
+  "fleetMonitor.workerStopped": "đã dừng",
+  "sidebar.switchToLight": "Chuyển sang giao diện sáng",
+  "sidebar.switchToDark": "Chuyển sang giao diện tối",
+  "settings.themeHelp": "Giao diện được lưu tự động ngay khi chọn và đồng bộ trên các thiết bị của bạn.",
+  "settings.themeLightDesc": "Sáng rõ, tương phản cao",
+  "settings.themeDarkDesc": "Dịu mắt ban đêm",
+  "settings.themeSystemDesc": "Tự động theo máy"
 }

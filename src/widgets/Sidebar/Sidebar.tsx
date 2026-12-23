@@ -1,11 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Badge, CopyButton, CountRoll, IconButton, NavItem, Popover, Tooltip, cn, useContextMenu, useRovingFocus, type MenuItem } from "@proxyshard/shardx-ui-kit";
+import { Badge, CopyButton, CountRoll, IconButton, NavItem, Popover, Tooltip, cn, useContextMenu, useRovingFocus, useTheme, type MenuItem } from "@proxyshard/shardx-ui-kit";
 import lpbrowserAppIcon from "../../shared/assets/lpbrowser-app-icon.png";
 import {
   CrownIcon,
   FolderAddIconApp,
   FOLDER_ICON_GLYPHS,
   IdCardIcon,
+  MoonIcon,
   MoreIcon,
   NavAutomationIcon,
   NavBookmarksIcon,
@@ -20,6 +21,7 @@ import {
   SpacePersonalIcon,
   SpaceTeamIcon,
   SpinnerIcon,
+  SunIcon,
   SyncedIcon,
   SyncOffIcon,
   UnfoldMoreIcon,
@@ -32,6 +34,7 @@ import { useNarrowWindow } from "../../shared/hooks/useNarrowWindow";
 import type { Section } from "../../shared/types";
 import { useNav } from "../../shared/model/navigation";
 import { useKeyPrefs } from "../../shared/model/keyPrefs";
+import { applyAndPersistTheme } from "../../shared/model/theme";
 import { useLang, useT } from "../../shared/i18n";
 import {
   leaveList, profileStatus, proxyMissing, useAllViews, useFolderLook, useFolders, useProfile, useProfileUi, useRunningCount, useSaving,
@@ -1081,6 +1084,10 @@ export function Sidebar() {
   const team = useInTeam();
   const teamTrash = useTeamTrashShown();
   const isAdmin = useAccount((s) => s.state?.session?.admin === true);
+  const { resolvedTheme } = useTheme();
+  const nextQuickTheme = resolvedTheme === "dark" ? "light" : "dark";
+  const quickThemeLabel = resolvedTheme === "dark" ? t("sidebar.switchToLight") : t("sidebar.switchToDark");
+  const toggleQuickTheme = () => applyAndPersistTheme(nextQuickTheme);
   // One Tab stop for the whole sidebar, on the current page's item (A11Y-14:
   // 20 stops before the filter): the arrows, Home, End and a typed letter
   // move among its items, the folding group headings, their buttons and the
@@ -1178,7 +1185,7 @@ export function Sidebar() {
                 <span className="lp-brand-grad">LP</span>Browser
               </span>
             </span>
-            {/* Search icon + sidebar collapse icon neatly paired in the header. */}
+            {/* Search, quick Light/Dark toggle & sidebar collapse neatly paired in the header. */}
             <div className="ml-auto flex items-center gap-0.5">
               <IconButton
                 size="3xsmall"
@@ -1191,6 +1198,15 @@ export function Sidebar() {
                 aria-keyshortcuts={ariaOf(command("app.palette"))}
                 icon={<SearchIcon className="size-[17px]" />}
                 onClick={() => usePalette.getState().setOpen(true)}
+              />
+              <IconButton
+                size="3xsmall"
+                tabIndex={-1}
+                data-nav="theme-toggle"
+                label={quickThemeLabel}
+                tooltipSide="bottom"
+                icon={resolvedTheme === "dark" ? <SunIcon className="size-[17px]" /> : <MoonIcon className="size-[17px]" />}
+                onClick={toggleQuickTheme}
               />
               <IconButton
                 size="3xsmall"
@@ -1243,9 +1259,18 @@ export function Sidebar() {
         </ScrollArea>
       </nav>
 
-      {/* No rule over the footer (borderless): the hairline above the API
-          row is its one line. */}
-      <div data-sidebar-footer className="flex shrink-0 flex-col gap-0.5 p-2">
+      {/* Clean hairline divider separating scrollable Folders/Views from pinned footer controls. */}
+      <div data-sidebar-footer className="flex shrink-0 flex-col gap-0.5 border-t border-stroke-soft-200/80 p-2">
+        {compact && (
+          <NavItem
+            size="small"
+            data-nav="theme-toggle"
+            icon={resolvedTheme === "dark" ? <SunIcon className="size-[18px]" /> : <MoonIcon className="size-[18px]" />}
+            label={quickThemeLabel}
+            collapsed
+            onClick={toggleQuickTheme}
+          />
+        )}
         <AccountItem compact={compact} />
         <SpaceItem compact={compact} />
         {isAdmin && <PageItem id="users" label={t("users.navLabel")} icon={<IdCardIcon className="size-[18px]" />} compact={compact} />}

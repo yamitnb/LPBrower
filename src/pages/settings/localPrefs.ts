@@ -5,7 +5,7 @@ import { savedInterfaceSize, useInterfaceSize, type InterfaceSizeChoice } from "
 import { useDirectStart } from "../../shared/model/directStart";
 import { useKeyPrefs } from "../../shared/model/keyPrefs";
 import { savedMotion, useMotion } from "../../shared/model/motion";
-import { currentTheme, previewThemeFromSettings, setThemeFromCommand } from "../../shared/model/theme";
+import { applyAndPersistTheme, currentTheme, previewThemeFromSettings } from "../../shared/model/theme";
 
 /// The preferences this window keeps in its own storage rather than in
 /// settings.json. They join the Settings draft (manual save, owner
@@ -42,10 +42,10 @@ const PREFS: { [K in PrefKey]: Pref<LocalPrefs[K]> } = {
     commit: (v) => useLang.getState().setLang(v),
   },
   theme: {
-    stored: () => currentTheme() ?? "system",
+    stored: () => currentTheme() ?? "light",
     show: previewThemeFromSettings,
     restore: () => previewThemeFromSettings(null),
-    commit: (v) => { setThemeFromCommand(v); previewThemeFromSettings(null); },
+    commit: (v) => { applyAndPersistTheme(v); previewThemeFromSettings(null); },
   },
   size: {
     stored: savedInterfaceSize,

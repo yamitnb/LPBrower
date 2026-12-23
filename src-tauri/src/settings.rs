@@ -114,7 +114,7 @@ pub fn default_human_type_hotkey() -> &'static str {
 }
 
 fn default_theme() -> String {
-    "dark".into()
+    "light".into()
 }
 
 fn default_minimize_to_tray() -> bool {

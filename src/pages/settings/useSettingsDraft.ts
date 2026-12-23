@@ -275,7 +275,10 @@ async function run(): Promise<boolean> {
   useDraft.setState({ state: "saving", error: null, opErrors: {} });
   try {
     const base = useDraft.getState().confirmed!;
-    const body = apply(base, useDraft.getState().edits);
+    const themePref = prefsToSave.find(([k]) => k === "theme")?.[1] as Settings["theme"] | undefined;
+    const body = themePref
+      ? { ...apply(base, useDraft.getState().edits), theme: themePref }
+      : apply(base, useDraft.getState().edits);
     if (!same(body, base)) {
       try {
         await saveWithin(body);
